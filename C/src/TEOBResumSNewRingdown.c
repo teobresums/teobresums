@@ -30,284 +30,304 @@
  *  zero (A22_fit_placeholder) -- those modes' postpeak template is
  *  identically zero (smoothly faded out by NQC approaching t0, then
  *  exactly 0 for t>=t0). (2,2)/(3,2) are populated below by
- *  eob_ringdown/py/generic_q/symbolic_hierarchical_fit.py's hierarchical
- *  rational-Stage1/poly-Stage2 fits over (S_hat, nu) -- see each
- *  function's surrounding BEGIN/END marker and its own header comment
- *  for the exact command/commit that generated it, and A22_get_fit_set's
- *  own header comment for the per-mode dispatch. The Berti-Klein mixing
- *  coefficients (A22_mu) are real (18 hardcoded (m,l,l') combinations,
- *  both signs of m -- see A22_mu's own header comment), independent of
- *  the amplitude/phase fit state above. QNM complex frequencies
- *  (sigmar,sigmai) are NOT part of the (nu,spin) fits -- (2,2) keeps its
- *  own long-validated hardcoded fit (QNM_coefs' own (2,2) entry is a
- *  DIFFERENT, close but not identical fit -- swapping would be a silent
- *  regression for the one mode extensively tested so far); every other
- *  mode uses QNM_coefs (already implemented in this repo, covers exactly
- *  this same mode set).
+ *  eob_ringdown/py/generic_q/symbolic_fit.py's flat RFE-selected
+ *  polynomial fits over (S_hat, nu) -- see each function's surrounding
+ *  BEGIN/END marker and its own header comment for the exact command/
+ *  commit that generated it, and A22_get_fit_set's own header comment
+ *  for the per-mode dispatch. The Berti-Klein mixing coefficients
+ *  (A22_mu) are real (18 hardcoded (m,l,l') combinations, both signs of
+ *  m -- see A22_mu's own header comment), independent of the amplitude/
+ *  phase fit state above. QNM complex frequencies (sigmar,sigmai) are
+ *  NOT part of the (nu,spin) fits -- (2,2) keeps its own long-validated
+ *  hardcoded fit (QNM_coefs' own (2,2) entry is a DIFFERENT, close but
+ *  not identical fit -- swapping would be a silent regression for the
+ *  one mode extensively tested so far); every other mode uses QNM_coefs
+ *  (already implemented in this repo, covers exactly this same mode
+ *  set).
  *
- *  The nine hatA0_l2m2/hatdA0_l2m2/hatd2A0_l2m2/omg0_l2m2/domg0_l2m2/
- *  cAmp_l2m2_0/cAmp_l2m2_1/cphf_l2m2_0/cphf_l2m2_1 functions below (and
- *  their l3m2 counterparts) take (S_hat, nu) -- S_hat = 0.5*(a0 +
- *  X12*a12) is the same combination QNMHybridFitCab_A22_lm's eq. 63
- *  un-normalization already uses, NOT the older (x=a0, y=1-X12)
- *  convention.
+ *  A0/dA0/d2A0 are fit DIRECTLY (plain, not hat-normalized) -- see
+ *  ComparableMassFitter.SPIN_AMP_NORM for the (1-Shat*omg0) rescale
+ *  itself, still used elsewhere in this project, just not for these two
+ *  modes' own global fits. QNMHybridFitCab_A22_lm below applies NO
+ *  un-normalization -- A0/dA0/d2A0 are used exactly as returned.
+ *
+ *  (3,2)'s phase template is 'ext_ph1_a21' (ONE free coefficient, cphf0
+ *  -- the OTHER phase coefficient is FIXED analytically at alpha21, the
+ *  SAME QNM_coefs overtone-minus-fundamental damping-rate difference the
+ *  amplitude's own ext_tanhcosh_A1 template fixes cA2 at) -- see
+ *  A22_phase_uses_ph1_a21 below for the per-mode dispatch and
+ *  QNMHybridFitCab_A22_lm for where d1f/d2f get set to alpha21_k/cphf0
+ *  for such a mode. (2,2) uses 'ext_ph2' (cphf_l2m2_0/cphf_l2m2_1 both
+ *  free/fitted).
+ *
+ *  The nine A0_l2m2/dA0_l2m2/d2A0_l2m2/omg0_l2m2/domg0_l2m2/cAmp_l2m2_0/
+ *  cAmp_l2m2_1/cphf_l2m2_0/cphf_l2m2_1 functions below (and their seven
+ *  l3m2 counterparts -- no cAmp_l3m2_1 or cphf_l3m2_1) take (S_hat, nu)
+ *  -- S_hat = 0.5*(a0 + X12*a12), the same combination this file's own
+ *  Shat local (QNMHybridFitCab_A22_lm) already computes.
  */
 
 #include "TEOBResumS.h"
 
-/* === BEGIN fit_2d_to_c: hatA0_l2m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=hatA0[(2,2)]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity hatA0[(2,2)] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double hatA0_l2m2(double S_hat, double nu) {
+/* === BEGIN symbolic_fit: A0_l2m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=A0[(2,2)]
+   form: nu<=^4, S_hat<=^3, 13 term(s) -- n_pars=13 (+ intercept=1.449e+00)
+   command: python symbolic_fit.py --quantity A0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
+double A0_l2m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 0.68984933701482332*(-0.57526172412578069*S_hat - 0.093728090983377033*S_hat2 + 1.4495918838268191)*(-0.268252326142839*nu + 5.0166762034792507*nu2 - 7.9689764483466643*nu3 + 1.4495918838268191)*(-0.3844198182562365*S_hat*nu + 1.6321959712615206*S_hat*nu2 + 0.21204643800584216*S_hat2*nu + 1)/(1 - 0.77184276773164795*S_hat);
+    double nu4 = nu3*nu;
+    return -1.6158074541058702*S_hat*nu + 7.3252129390708483*S_hat*nu2 - 14.626726986985531*S_hat*nu3 + 0.17345640827788447*S_hat - 1.2478379258145145*S_hat2*nu + 5.1506523308442*S_hat2*nu2 + 0.062404230237208903*S_hat2 + 0.49481566341773731*S_hat3*nu - 0.060285577968039301*S_hat3 - 0.40599062106162731*nu + 8.3303934354585429*nu2 - 30.918532392246576*nu3 + 48.667217100739677*nu4 + 1.4485980056569971;
 }
-/* === END fit_2d_to_c: hatA0_l2m2 === */
+/* === END symbolic_fit: A0_l2m2 === */
 
-/* === BEGIN fit_2d_to_c: hatd2A0_l2m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=hatd2A0[(2,2)]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 2 term(s) -- n_pars=8 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity hatd2A0[(2,2)] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --z_shift 1
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double hatd2A0_l2m2(double S_hat, double nu) {
-    double S_hat2 = S_hat*S_hat;
-    double nu2 = nu*nu;
-    double nu3 = nu2*nu;
-    return -1.0 + 1.002442025026016*(-0.43629318125968647*S_hat + 0.00073209167627906815*S_hat2 + 0.99756392393270565)*(0.032522200795418552*S_hat*nu2 + 0.0016505191253232082*S_hat2*nu + 1)*(-0.0093531839414305699*nu + 0.02699126217732439*nu2 - 0.060031155023105867*nu3 + 0.99756392393270565)/(1 - 0.43830047266329741*S_hat);
-}
-/* === END fit_2d_to_c: hatd2A0_l2m2 === */
-
-/* === BEGIN fit_2d_to_c: hatdA0_l2m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=hatdA0[(2,2)]
+/* === BEGIN symbolic_fit: dA0_l2m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=dA0[(2,2)]
    form: trivial constant = 0.000000e+00 (--const)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity hatdA0[(2,2)] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --const 0 --correction additive
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double hatdA0_l2m2(double S_hat, double nu) {
+   command: python symbolic_fit.py --quantity dA0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c --const 0.
+   git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
+double dA0_l2m2(double S_hat, double nu) {
     return 0.0;
 }
-/* === END fit_2d_to_c: hatdA0_l2m2 === */
+/* === END symbolic_fit: dA0_l2m2 === */
 
-/* === BEGIN fit_2d_to_c: omg0_l2m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=omg0[(2,2)]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity omg0[(2,2)] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: d2A0_l2m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=d2A0[(2,2)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-2.472e-03)
+   command: python symbolic_fit.py --quantity d2A0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
+double d2A0_l2m2(double S_hat, double nu) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return 0.0015517295581809489*S_hat*nu + 0.037947534331890076*S_hat*nu2 + 0.0015518512103824727*S_hat - 0.0009582166456053189*S_hat2*nu + 0.0012967676628459371*S_hat2 + 0.00052485477007593938*S_hat3 - 0.0082001169788324096*nu + 0.019694728482761891*nu2 - 0.048290750208935168*nu3 - 0.0024722623339722958;
+}
+/* === END symbolic_fit: d2A0_l2m2 === */
+
+/* === BEGIN symbolic_fit: omg0_l2m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=omg0[(2,2)]
+   form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=2.727e-01)
+   command: python symbolic_fit.py --quantity omg0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
 double omg0_l2m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 3.6580290445265717*(-0.11430406180033306*S_hat - 0.013695757086527562*S_hat2 + 0.27337125753451247)*(0.24984406864360634*nu + 0.23193754639573197*nu2 + 0.55142044331259554*nu3 + 0.27337125753451247)*(0.23200852393719604*S_hat*nu + 0.6631668108368578*S_hat*nu2 + 0.11681621404283618*S_hat2*nu + 1)/(1 - 0.74412859020248245*S_hat);
+    double nu4 = nu3*nu;
+    return 1.5447544955036814*S_hat*nu2 - 2.5769187798551303*S_hat*nu3 + 0.093160838918617483*S_hat + 0.020545396076310101*S_hat2*nu + 0.65053360157506257*S_hat2*nu2 + 0.067644067782941408*S_hat2 + 0.13405292868705146*S_hat3*nu + 0.043130126590309847*S_hat3 + 0.22897143564658892*nu + 0.63640004348594237*nu2 - 1.8862914171186116*nu3 + 4.6620996506961108*nu4 + 0.27272879818502704;
 }
-/* === END fit_2d_to_c: omg0_l2m2 === */
+/* === END symbolic_fit: omg0_l2m2 === */
 
-/* === BEGIN fit_2d_to_c: domg0_l2m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=domg0[(2,2)]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity domg0[(2,2)] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: domg0_l2m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=domg0[(2,2)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=5.876e-03)
+   command: python symbolic_fit.py --quantity domg0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
 double domg0_l2m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 165.65497947687055*(-0.0048307362469521215*S_hat - 0.0013881437926676367*S_hat2 + 0.0060366431673707956)*(0.017332890313445828*nu - 0.0071144345082269885*nu2 + 0.084273036673670559*nu3 + 0.0060366431673707956)*(3.9316287575048428*S_hat*nu - 12.783000345899101*S_hat*nu2 + 2.1849277294475815*S_hat2*nu + 1)/(1 - 0.70051646782335475*S_hat);
+    return 0.022581726970427721*S_hat*nu - 0.062563971240064173*S_hat*nu2 - 0.00078216851212488034*S_hat + 0.0038158864440758491*S_hat2*nu - 0.0013367141113883139*S_hat2 - 0.0015791838450789628*S_hat3 + 0.020361115836215606*nu - 0.020924823225667907*nu2 + 0.099490167971487645*nu3 + 0.0058757591754340296;
 }
-/* === END fit_2d_to_c: domg0_l2m2 === */
+/* === END symbolic_fit: domg0_l2m2 === */
 
-/* === BEGIN fit_2d_to_c: cAmp_l2m2_0 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cAmp[(2,2)][0]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cAmp[(2,2)][0] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --testmass_min_spin -0.81 --testmass_max_spin 0.81
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: cAmp_l2m2_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cAmp[(2,2)][0]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=8.004e-02)
+   command: python symbolic_fit.py --quantity cAmp[(2,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: fc355333fa1e4fe987256a371236da461802d6ef */
 double cAmp_l2m2_0(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 12.612600702478941*(-0.079606482947710763*S_hat + 0.0074080369942292577*S_hat2 + 0.07928578915555895)*(0.022344925579659079*nu - 0.092312466635975143*nu2 - 0.15182258270768312*nu3 + 0.07928578915555895)*(-0.64535873438462577*S_hat*nu - 2.837222433342018*S_hat*nu2 - 1.7941653355332785*S_hat2*nu + 1)/(1 - 0.83333326795150831*S_hat);
+    return -0.029373256962455154*S_hat*nu - 0.32687375426717719*S_hat*nu2 - 0.0086557138281421579*S_hat - 0.11015522940846775*S_hat2*nu - 0.0073492024600174382*S_hat2 - 0.021995221540226609*S_hat3 + 0.014755119094307422*nu - 0.078847769008834251*nu2 - 0.12347263018164835*nu3 + 0.08003759058203759;
 }
-/* === END fit_2d_to_c: cAmp_l2m2_0 === */
+/* === END symbolic_fit: cAmp_l2m2_0 === */
 
-/* === BEGIN fit_2d_to_c: cAmp_l2m2_1 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cAmp[(2,2)][1]
-   form: S_hat: (1,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 2 term(s) -- n_pars=7 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cAmp[(2,2)][1] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --testmass_min_spin -0.71 --testmass_max_spin 0.71
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: cAmp_l2m2_1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cAmp[(2,2)][1]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-6.570e-01)
+   command: python symbolic_fit.py --quantity cAmp[(2,2)][1] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
 double cAmp_l2m2_1(double S_hat, double nu) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return -1.4765184219636032*(0.17727943319054296*S_hat - 0.67726889493875242)*(-2.689526890597703*S_hat*nu + 11.843179393705007*S_hat*nu2 + 1)*(1.0226616100194572*nu + 0.82660102109746281*nu2 - 6.7426929677702354*nu3 - 0.67726889493875242)/(1 - 0.79088254765182631*S_hat);
+    return 2.6421612140568955*S_hat*nu - 8.4147732299765181*S_hat*nu2 - 0.41614966008239274*S_hat + 1.4897772589007068*S_hat2*nu - 0.41067130394540402*S_hat2 - 0.2002680245146162*S_hat3 + 1.3589855680680956*nu - 6.6268144336742356*nu2 + 17.172046203375395*nu3 - 0.65704150680975193;
 }
-/* === END fit_2d_to_c: cAmp_l2m2_1 === */
+/* === END symbolic_fit: cAmp_l2m2_1 === */
 
-/* === BEGIN fit_2d_to_c: cphf_l2m2_0 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cphf[(2,2)][0]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cphf[(2,2)][0] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --testmass_min_spin -0.61 --testmass_max_spin 0.71
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: cphf_l2m2_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=cphf[(2,2)][0]
+   form: nu<=^4, S_hat<=^3, 13 term(s) -- n_pars=13 (+ intercept=1.546e-01)
+   command: python symbolic_fit.py --quantity cphf[(2,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
 double cphf_l2m2_0(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 6.4631072285846107*(-0.11502677028384428*S_hat - 0.030036417988763685*S_hat2 + 0.15472433995482313)*(0.21213304824766038*nu - 0.76190390601232105*nu2 - 0.36306865373742392*nu3 + 0.15472433995482313)*(-0.86340497489552592*S_hat*nu - 3.9406358554398428*S_hat*nu2 - 1.6010657816775014*S_hat2*nu + 1)/(1 - 0.83333331194044391*S_hat);
+    double nu4 = nu3*nu;
+    return 0.14039677976900175*S_hat*nu - 3.2393355153087131*S_hat*nu2 + 6.7569106367575378*S_hat*nu3 + 0.016096625442928263*S_hat - 0.69505376484853787*S_hat2*nu + 2.0503926987068302*S_hat2*nu2 - 0.017245632393572654*S_hat2 - 0.12048329446325803*S_hat3*nu - 0.039086082529363936*S_hat3 + 0.24139104201732736*nu - 1.28093117713117*nu2 + 2.9942232255690233*nu3 - 6.740565110837351*nu4 + 0.15455285160296106;
 }
-/* === END fit_2d_to_c: cphf_l2m2_0 === */
+/* === END symbolic_fit: cphf_l2m2_0 === */
 
-/* === BEGIN fit_2d_to_c: cphf_l2m2_1 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cphf[(2,2)][1]
-   form: S_hat: (0,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=7 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cphf[(2,2)][1] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.1 1.1 --plot_edge 0.1 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --extra_feature --degree1 3 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l2m2.c --testmass_min_spin -0.71 --testmass_max_spin 0.71
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: cphf_l2m2_1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cphf[(2,2)][1]
+   form: nu<=^3, S_hat<=^3, 8 term(s) -- n_pars=8 (+ intercept=1.555e+00)
+   command: python symbolic_fit.py --quantity cphf[(2,2)][1] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
 double cphf_l2m2_1(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 1.0*(2.1310613123151168*nu + 5.2842398239418413*nu2 - 33.997453836201416*nu3 + 1.5504959346700746)*(1.4482720890840899*S_hat*nu - 8.964979238144025*S_hat*nu2 - 1.4088840221110517*S_hat2*nu + 1)/(1 - 0.90909089802990861*S_hat);
+    return -2.0366593077822022*S_hat*nu + 5.2647544650404763*S_hat*nu2 + 1.6631202591311154*S_hat - 2.8128902216317391*S_hat2*nu + 1.8871136708828014*S_hat2 + 2.0521909555494626*S_hat3 + 23.027928656652474*nu2 - 65.51652869569142*nu3 + 1.5549096983688171;
 }
-/* === END fit_2d_to_c: cphf_l2m2_1 === */
+/* === END symbolic_fit: cphf_l2m2_1 === */
 
-/* The eight hatA0_l3m2/hatdA0_l3m2/hatd2A0_l3m2/omg0_l3m2/domg0_l3m2/
-   cAmp_l3m2_0/cphf_l3m2_0/cphf_l3m2_1 functions below are filled in
-   verbatim from eob_ringdown/py/generic_q/gfits_symHR/l3m2.c
-   (symbolic_hierarchical_fit.py) -- (S_hat, nu), SAME convention as the
-   l2m2 functions above. Naming matches l2m2's own
-   (_l3m2, not the earlier _3_2 -- renamed together with this file's
-   switch to fitting A0/dA0/d2A0/omg0/domg0 on the SPHERICAL basis, see
-   below, to make the (l,m)-in-the-name convention consistent regardless
-   of basis).
+/* The seven A0_l3m2/dA0_l3m2/d2A0_l3m2/omg0_l3m2/domg0_l3m2/
+   cAmp_l3m2_0/cphf_l3m2_0 functions below are filled in verbatim from
+   eob_ringdown/py/generic_q/global/l3m2.c (symbolic_fit.py, flat RFE
+   fits, plain A0/dA0/d2A0 -- see this file's own top-of-file docstring)
+   -- (S_hat, nu), SAME convention as the l2m2 functions above. Naming
+   matches l2m2's own (_l3m2).
 
-   hatA0_l3m2/hatdA0_l3m2/hatd2A0_l3m2/omg0_l3m2/domg0_l3m2 target the
-   SPHERICAL (3,2) mode (comparable_mass_fitter.py's
-   run_primary_fit_multistart, dual-fit change: A0/dA0/d2A0/omg0/domg0 are
-   always fit on the spherical wave, even for l>m) -- used by
+   A0_l3m2/dA0_l3m2/d2A0_l3m2/omg0_l3m2/domg0_l3m2 target the SPHERICAL
+   (3,2) mode (A0/dA0/d2A0/omg0/domg0 are always fit on the spherical
+   wave, even for l>m) -- used by
    A22_attach_mixed_mode_with_target as Y(3,2)'s own "natural" point-value
    target for the spheroidal-spherical mixing (see that function's own
    docstring), NOT as S32's target directly.
 
-   cAmp_l3m2_0/cphf_l3m2_0/cphf_l3m2_1 are different: genuinely SPHEROIDAL
-   (cAmp/cphf's own kind_pk='A22' fit was done on the spheroidal
-   decomposition, not the spherical (3,2) mode) -- these feed S32's own
-   template SHAPE directly (QNMHybridFitCab_A22_lm), only mixed with
-   (2,2) at the VALUE/DERIVATIVE-target level, via A22_mu/
-   A22_mix_target_at_point/A22_attach_mixed_mode.
+   cAmp_l3m2_0/cphf_l3m2_0 are different: genuinely SPHEROIDAL (cAmp/
+   cphf's own kind_pk='A22' fit was done on the spheroidal decomposition,
+   not the spherical (3,2) mode) -- these feed S32's own template SHAPE
+   directly (QNMHybridFitCab_A22_lm), only mixed with (2,2) at the
+   VALUE/DERIVATIVE-target level, via A22_mu/A22_mix_target_at_point/
+   A22_attach_mixed_mode.
 
    cAmp_l3m2_0 is fit under model_Amp='ext_tanhcosh_A1' (see
    A22_amp_uses_tanhcosh_A1, flipped ON for k32 below): it represents c3,
    the template's SOLE free amplitude shape coefficient, NOT c2 -- c2 is
    fixed analytically at 0.5*alpha21 (QNMHybridFitCab_A22_lm), so there
-   is no cAmp_l3m2_1 anymore (a previous ext_tanhcosh_A2-fit version of
-   this mode had one; removed along with the old A2 cAmp_l3m2_0 when this
-   mode's Python fit was redone under A1). */
+   is no cAmp_l3m2_1. cphf_l3m2_0 is fit under model_Ph='ext_ph1_a21'
+   (see A22_phase_uses_ph1_a21, flipped ON for k32 below): it represents
+   the template's SOLE free phase-decay coefficient -- the OTHER one is
+   fixed analytically at alpha21 (SAME QNM_coefs value cA2 above is
+   fixed at, halved), so there is no cphf_l3m2_1 either. */
 
-/* === BEGIN fit_2d_to_c: hatA0_l3m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=hatA0[(3,2)]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 2 term(s) -- n_pars=8 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity hatA0[(3,2)] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double hatA0_l3m2(double S_hat, double nu) {
-    double S_hat2 = S_hat*S_hat;
-    double nu2 = nu*nu;
-    double nu3 = nu2*nu;
-    return 6.2125444512539838*(-0.065424253396455342*S_hat - 0.0066311281151675925*S_hat2 + 0.16096464304543576)*(48.818906528916948*S_hat*nu2 + 9.7941696632693223*S_hat2*nu + 1)*(-0.54449910344091179*nu - 0.80581724425099555*nu2 + 5.471770097637398*nu3 + 0.16096464304543576)/(1 - 0.82459064725832165*S_hat);
-}
-/* === END fit_2d_to_c: hatA0_l3m2 === */
-
-/* === BEGIN fit_2d_to_c: hatdA0_l3m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=hatdA0[(3,2)]
-   form: S_hat: (3,2)[rational], nu: (3,2)[rational] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=13 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity hatdA0[(3,2)] --stage1_form rational --max_denom_degree 2 --xvar1_bound -1.2 1.2 --plot_edge 0.2 --extra_feature --degree1 3 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --z_shift 1 --stage2_form rational
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double hatdA0_l3m2(double S_hat, double nu) {
+/* === BEGIN symbolic_fit: A0_l3m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=A0[(3,2)]
+   form: nu<=^4, S_hat<=^3, 13 term(s) -- n_pars=13 (+ intercept=1.622e-01)
+   command: python symbolic_fit.py --quantity A0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
+double A0_l3m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return -1.0 + 0.99473587007087172*(-1.5888598056419541*S_hat + 0.88254843389594939*S_hat2 - 0.00053391238804543172*S_hat3 + 1.0052919876396467)*(-7.3720045933093177*nu + 14.266434463484824*nu2 - 0.41642928427799497*nu3 + 1.0052919876396467)*(0.013603356983808036*S_hat*nu + 0.089829832848420318*S_hat*nu2 + 0.041940055094494069*S_hat2*nu + 1)/((-1.5767734727211844*S_hat + 0.87513009226409688*S_hat2 + 1)*(-7.3027808059327555*nu + 13.967651474490978*nu2 + 1));
+    double nu4 = nu3*nu;
+    return -0.60626618508990071*S_hat*nu + 9.3304571583131839*S_hat*nu2 - 19.469537283546597*S_hat*nu3 - 0.01985503816930418*S_hat + 0.38095595697236967*S_hat2*nu - 0.15946032157421991*S_hat2*nu2 - 0.0060996110729070185*S_hat2 - 0.080419873899617772*S_hat3*nu + 0.034294002873984*S_hat3 - 0.93994117225050522*nu + 7.0258523395979191*nu2 - 44.554437393223616*nu3 + 100.43146020268044*nu4 + 0.16222495546756852;
 }
-/* === END fit_2d_to_c: hatdA0_l3m2 === */
+/* === END symbolic_fit: A0_l3m2 === */
 
-/* === BEGIN fit_2d_to_c: hatd2A0_l3m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=hatd2A0[(3,2)]
-   form: S_hat: (4,0)[poly], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 2 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity hatd2A0[(3,2)] --stage1_form rational --max_denom_degree 2 --xvar1_bound -1.2 1.2 --plot_edge 0.18 --extra_feature --degree1 4 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --z_shift 1
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double hatd2A0_l3m2(double S_hat, double nu) {
+/* === BEGIN symbolic_fit: dA0_l3m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=dA0[(3,2)]
+   form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=5.074e-03)
+   command: python symbolic_fit.py --quantity dA0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
+double dA0_l3m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
-    double S_hat4 = S_hat3*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 0.99984359812187873*(0.007853438523609358*S_hat*nu2 + 0.0030079246678607545*S_hat2*nu + 1)*(-0.0023074842894030652*nu - 0.032469528469679786*nu2 + 0.17270302985707184*nu3 + 1.0001564263434952)*(-0.00059219695302976266*S_hat - 0.00031898151145170415*S_hat2 + 0.00030933367036303083*S_hat3 + 0.00056840969243579455*S_hat4 + 1.0001564263434952) - 1.0;
+    double nu4 = nu3*nu;
+    return -0.055409179959819511*S_hat*nu + 1.233530062785734*S_hat*nu2 - 3.6018139683788677*S_hat*nu3 - 0.0073311828910838303*S_hat + 0.0433929482200947*S_hat2*nu - 0.15781644280392698*S_hat2*nu2 - 0.043484522873088204*S_hat3*nu + 0.0038082569834578185*S_hat3 - 0.043446973015891073*nu + 0.34453623533430422*nu2 - 2.681212786544894*nu3 + 7.570887009991635*nu4 + 0.0050741196269973188;
 }
-/* === END fit_2d_to_c: hatd2A0_l3m2 === */
+/* === END symbolic_fit: dA0_l3m2 === */
 
-/* === BEGIN fit_2d_to_c: omg0_l3m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=omg0[(3,2)]
-   form: S_hat: (2,2)[rational], nu: (3,2)[rational] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=12 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity omg0[(3,2)] --stage1_form rational --max_denom_degree 2 --xvar1_bound -1.2 1.2 --plot_edge 0.18 --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --stage2_form rational --z_min 0.2
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: d2A0_l3m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=d2A0[(3,2)]
+   form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=1.506e-04)
+   command: python symbolic_fit.py --quantity d2A0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
+double d2A0_l3m2(double S_hat, double nu) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    double nu4 = nu3*nu;
+    return -0.0087086191973626288*S_hat*nu + 0.17567350168724297*S_hat*nu2 - 0.55861498809780707*S_hat*nu3 - 0.00071443914465534779*S_hat + 0.011261557565820564*S_hat2*nu - 0.04437122324119392*S_hat2*nu2 - 0.0065490724179970115*S_hat3*nu + 0.00082391103956466728*S_hat3 - 0.0029710387085244232*nu - 0.027603250879980699*nu2 + 0.1877204157115516*nu3 - 0.088480795947656038*nu4 + 0.00015057780185964928;
+}
+/* === END symbolic_fit: d2A0_l3m2 === */
+
+/* === BEGIN symbolic_fit: omg0_l3m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=omg0[(3,2)]
+   form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=3.266e-01)
+   command: python symbolic_fit.py --quantity omg0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
 double omg0_l3m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 3.1132689117102448*(-0.2404843121286305*S_hat + 0.0040617857334500976*S_hat2 + 0.32120578991381105)*(-2.1327279694201562*nu + 2.2036261820053653*nu2 + 6.5594255989273007*nu3 + 0.32120578991381105)*(-1.2173113836366352*S_hat*nu + 7.4703926966910457*S_hat*nu2 + 1.0381692739755273*S_hat2*nu + 1)/((-0.95306038483868538*S_hat + 0.099772587193390494*S_hat2 + 1)*(-7.7731956091307328*nu + 16.375702773261402*nu2 + 1));
+    double nu4 = nu3*nu;
+    return -0.71096531989738843*S_hat*nu + 4.1168313573374586*S_hat*nu2 + 1.0168167618772641*S_hat*nu3 + 0.068098620622313963*S_hat + 0.26491105213320609*S_hat2*nu + 1.3527088740862196*S_hat2*nu2 + 0.038496305303353143*S_hat3*nu + 0.090293032930638006*S_hat3 - 0.71255365677789828*nu + 21.928532996266327*nu2 - 149.07156340485452*nu3 + 297.82492631409286*nu4 + 0.3266310144397761;
 }
-/* === END fit_2d_to_c: omg0_l3m2 === */
+/* === END symbolic_fit: omg0_l3m2 === */
 
-/* === BEGIN fit_2d_to_c: domg0_l3m2 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=domg0[(3,2)]
-   form: S_hat: (3,0)[poly], nu: (3,2)[rational] + Stage3(S_hat,nu): degree<=3, 1 term(s) -- n_pars=9 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity domg0[(3,2)] --stage1_form rational --max_denom_degree 2 --xvar1_bound -1.2 1.2 --plot_edge 0.18 --extra_feature --degree1 3 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --stage2_form rational
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: domg0_l3m2 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=domg0[(3,2)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=1.212e-02)
+   command: python symbolic_fit.py --quantity domg0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
 double domg0_l3m2(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 88.132468836548398*(4.3445808927594074*S_hat2*nu + 1)*(-0.003329701447532587*S_hat - 0.0049589040827939246*S_hat2 - 0.0037092095469297322*S_hat3 + 0.011346556078607224)*(-0.065343222578543733*nu - 0.071335119629857502*nu2 + 0.66533651079685729*nu3 + 0.011346556078607224)/(-8.4203661636446903*nu + 18.842288116161441*nu2 + 1);
+    return -0.026244311255505071*S_hat*nu + 0.033901694533106215*S_hat*nu2 - 0.0018111547095922497*S_hat + 0.10555851575937732*S_hat2*nu - 0.015313315480674534*S_hat2 - 0.0025552256156627837*S_hat3 + 0.077896228744380847*nu - 0.84786934360590671*nu2 + 2.1937670547666461*nu3 + 0.012121857975000984;
 }
-/* === END fit_2d_to_c: domg0_l3m2 === */
+/* === END symbolic_fit: domg0_l3m2 === */
 
-// === BEGIN fit_2d_to_c: cAmp_l3m2_0 ===
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cAmp[(3,2)][0]
-   form: S_hat: (2,0)[poly], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 3 term(s) -- n_pars=8 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cAmp[(3,2)][0] --stage1_form poly --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.18 --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --stage2_form poly --z_shift 3 --testmass_max_spin 0.71
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: cAmp_l3m2_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cAmp[(3,2)][0]
+   form: nu<=^3, S_hat<=^3, 7 term(s) -- n_pars=7 (+ intercept=-1.034e+00)
+   command: python symbolic_fit.py --quantity cAmp[(3,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
 double cAmp_l3m2_0(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 0.50754513887376773*(-0.69811897138871548*S_hat - 0.13629748186092369*S_hat2 + 1.9702681070278389)*(2.0386714221188575*nu + 20.07237635830338*nu2 - 54.758835785487193*nu3 + 1.9702681070278389)*(2.4599088538871685*S_hat*nu - 6.4906804048795026*S_hat*nu2 + 1.2142495328002094*S_hat2*nu + 1) - 3.0;
+    return 1.0164522262488793*S_hat*nu - 0.45367212671294177*S_hat - 0.20384560903914789*S_hat2*nu - 0.86952076812935852*S_hat3 + 3.1845672518708517*nu + 11.967130086057789*nu2 - 38.521840094388708*nu3 - 1.0342073506103313;
 }
-// === END fit_2d_to_c: cAmp_l3m2_0 ===
+/* === END symbolic_fit: cAmp_l3m2_0 === */
 
-/* === BEGIN fit_2d_to_c: cphf_l3m2_0 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cphf[(3,2)][0]
-   form: S_hat: (2,0)[poly], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 2 term(s) -- n_pars=5 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cphf[(3,2)][0] --stage1_form poly --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.18 --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --stage2_form poly --z_shift 0. --testmass_min_spin -0.71 --z_min 0.1
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
+/* === BEGIN symbolic_fit: cphf_l3m2_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cphf[(3,2)][0]
+   (fit under model_Ph='ext_ph1_a21' -- SOLE free phase-decay coefficient,
+   see A22_phase_uses_ph1_a21/QNMHybridFitCab_A22_lm)
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=4.370e+00)
+   command: python symbolic_fit.py --quantity cphf[(3,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: a2f7fb15699f65b2f4e2cc92e6ed11fe6d781ee7 */
 double cphf_l3m2_0(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 5.6123659957521062*(7.7499602732354278*nu3 + 0.17817797355997117)*(-0.019918491582671047*S_hat - 0.031858723694379573*S_hat2 + 0.17817797355997117)*(8.1394536821184484*S_hat*nu2 - 2.279382417187779*S_hat2*nu + 1);
+    return -14.25536156638346*S_hat*nu + 2.9404198510313599*S_hat*nu2 + 3.8796829423350814*S_hat - 25.056832735797915*S_hat2*nu + 4.6491349637101491*S_hat2 + 1.6722298441320991*S_hat3 - 10.695067366090159*nu + 43.153606712779499*nu2 - 145.34145100630292*nu3 + 4.3699150824886361;
 }
-/* === END fit_2d_to_c: cphf_l3m2_0 === */
-
-/* === BEGIN fit_2d_to_c: cphf_l3m2_1 === */
-/* symbolic_hierarchical_fit.py -- const*Stage1((S_hat))*Stage2(nu)/const + Stage3('S_hat', 'nu'), quantity=cphf[(3,2)][1]
-   form: S_hat: (2,1)[rational], nu: (3,0)[poly] + Stage3(S_hat,nu): degree<=3, 2 term(s) -- n_pars=7 (const anchored, not counted)
-   command: python symbolic_hierarchical_fit.py --json primary/sxs_A22.json --plot_slice --slice_show_1d --quantity cphf[(3,2)][1] --stage1_form rational --max_denom_degree 1 --xvar1_bound -1.2 1.2 --plot_edge 0.18 --extra_feature --degree1 2 --dump_json gfits_symHR/gfits.json --dump_expr gfits_symHR/l3m2.c --stage2_form poly --z_shift 0. --testmass_min_spin -0.71 --z_max 20
-   git commit: 6d71b03138fc290785a0c267e4df500928769f56 (dirty working tree) */
-double cphf_l3m2_1(double S_hat, double nu) {
-    double S_hat2 = S_hat*S_hat;
-    double nu2 = nu*nu;
-    double nu3 = nu2*nu;
-    return 0.26847120814766423*(-0.48716450826830521*S_hat + 2.1606583269971527*S_hat2 + 3.7247942038163777)*(-181.10000037171312*nu2 + 947.47549177880683*nu3 + 3.7247942038163777)*(14.808325265459043*S_hat*nu - 67.587227133800951*S_hat*nu2 + 1)/(1 - 0.83333327215889919*S_hat);
-}
-/* === END fit_2d_to_c: cphf_l3m2_1 === */
+/* === END symbolic_fit: cphf_l3m2_0 === */
 
 
 /* ============================================================
@@ -319,20 +339,18 @@ static double A22_fit_placeholder(double x, double y) { return 0.0; }
 typedef double (*A22_fit2d_t)(double, double);
 
 typedef struct {
-  A22_fit2d_t hatA0, hatdA0, hatd2A0, omg0, domg0, cAmp0, cAmp1, cphf0, cphf1;
+  A22_fit2d_t A0, dA0, d2A0, omg0, domg0, cAmp0, cAmp1, cphf0, cphf1;
 } A22_fit_set_t;
 
 /**
  * Function: A22_get_fit_set
  * --------------------------
  *   Per-mode (nu,spin) global-fit surface lookup: routes (2,2)/(3,2) to
- *   their own named functions above (hatA0_l2m2 etc.), everything else to
- *   A22_fit_placeholder (identically 0). The (2,2)/(3,2) functions
- *   THEMSELVES are currently ALSO placeholder-zero (see the module-level
- *   comment at the top of this file) -- this dispatch is unchanged either
- *   way, on purpose: once real fit bodies are pasted back into
- *   hatA0_l2m2/hatA0_l3m2/etc., nothing here needs to change to pick them
- *   up again.
+ *   their own named functions above (A0_l2m2 etc.), everything else to
+ *   A22_fit_placeholder (identically 0). A0/dA0/d2A0 are PLAIN (not hat-
+ *   normalized) and used exactly as returned by QNMHybridFitCab_A22_lm.
+ *   For (3,2), cphf1 is wired to A22_fit_placeholder (unused -- see
+ *   A22_phase_uses_ph1_a21).
  */
 /**
  * Function: A22_amp_uses_tanhcosh_A1
@@ -348,13 +366,13 @@ typedef struct {
  *
  *   Returns 0 (A2, the default) for every mode except the ones flipped
  *   on below. Only flip a mode's k index on ONCE its OWN cAmp0 fit
- *   surface has been regenerated (fit_2d_to_c, from a Python primary-fit
- *   batch run under model_Amp='ext_tanhcosh_A1') to represent c3 ALONE
- *   -- NOT before: with a mode's fit surface still under
- *   ext_tanhcosh_A2 (cAmp0=c2, cAmp1=c3), flipping it on here would
- *   silently misinterpret a fitted c2 surface as a fixed-formula c3
- *   input -- wrong physics, not just a placeholder-0. cAmp1 goes unused
- *   for a mode flipped on here (A22_get_fit_set wires it to
+ *   surface has been regenerated (symbolic_fit.py, from a Python
+ *   primary-fit batch run under model_Amp='ext_tanhcosh_A1') to
+ *   represent c3 ALONE -- NOT before: with a mode's fit surface still
+ *   under ext_tanhcosh_A2 (cAmp0=c2, cAmp1=c3), flipping it on here
+ *   would silently misinterpret a fitted c2 surface as a fixed-formula
+ *   c3 input -- wrong physics, not just a placeholder-0. cAmp1 goes
+ *   unused for a mode flipped on here (A22_get_fit_set wires it to
  *   A22_fit_placeholder -- see QNMHybridFitCab_A22_lm, which never
  *   reads fs.cAmp1 for a mode this function returns true for).
  */
@@ -362,7 +380,32 @@ static int A22_amp_uses_tanhcosh_A1(int k)
 {
   const int k32 = 3;
   return k == k32;   /* (3,2): cAmp_l3m2_0 refit under ext_tanhcosh_A1 --
-                         see gfits_A22_v1/l3m2.c */
+                         see global/l3m2.c */
+}
+
+/**
+ * Function: A22_phase_uses_ph1_a21
+ * ------------------------------------
+ *   Modes using waveform_fit.py's 'ext_ph1_a21' phase template (ONE free
+ *   decay coefficient, cphf0 -- the OTHER one is NOT fit at all, it is
+ *   FIXED analytically at alpha21, the SAME QNM_coefs overtone-minus-
+ *   fundamental damping-rate difference A22_amp_uses_tanhcosh_A1's own
+ *   cA2 is fixed at (there: 0.5*alpha21; here: alpha21 itself, see
+ *   QNMHybridFitCab_A22_lm)) instead of the default 'ext_ph2' (two free
+ *   coefficients, cphf0 AND cphf1, both read from this mode's own
+ *   (nu,spin) global-fit surface). Exact counterpart of
+ *   A22_amp_uses_tanhcosh_A1 -- same "only flip on once cphf0 has been
+ *   regenerated under the new model" caution applies, same reasoning.
+ *
+ *   Returns 0 (ext_ph2, the default) for every mode except the ones
+ *   flipped on below. cphf1 goes unused for a mode flipped on here
+ *   (A22_get_fit_set wires it to A22_fit_placeholder).
+ */
+static int A22_phase_uses_ph1_a21(int k)
+{
+  const int k32 = 3;
+  return k == k32;   /* (3,2): cphf_l3m2_0 refit under ext_ph1_a21 --
+                         see global/l3m2.c */
 }
 
 static void A22_get_fit_set(int k, A22_fit_set_t *fs)
@@ -370,21 +413,22 @@ static void A22_get_fit_set(int k, A22_fit_set_t *fs)
   const int k22 = 1;
   const int k32 = 3;
   if (k == k22) {
-    fs->hatA0 = hatA0_l2m2;   fs->hatdA0 = hatdA0_l2m2;   fs->hatd2A0 = hatd2A0_l2m2;
+    fs->A0    = A0_l2m2;      fs->dA0    = dA0_l2m2;      fs->d2A0   = d2A0_l2m2;
     fs->omg0  = omg0_l2m2;    fs->domg0  = domg0_l2m2;
     fs->cAmp0 = cAmp_l2m2_0;  fs->cAmp1  = cAmp_l2m2_1;
     fs->cphf0 = cphf_l2m2_0;  fs->cphf1  = cphf_l2m2_1;
   } else if (k == k32) {
-    fs->hatA0 = hatA0_l3m2;   fs->hatdA0 = hatdA0_l3m2;   fs->hatd2A0 = hatd2A0_l3m2;
+    fs->A0    = A0_l3m2;      fs->dA0    = dA0_l3m2;      fs->d2A0   = d2A0_l3m2;
     fs->omg0  = omg0_l3m2;    fs->domg0  = domg0_l3m2;
     /* cAmp0 = c3 (ext_tanhcosh_A1 -- A22_amp_uses_tanhcosh_A1(k32)==1
        below); cAmp1 is unused for this mode (QNMHybridFitCab_A22_lm
        never reads fs.cAmp1 when A22_amp_uses_tanhcosh_A1 is true) --
-       wired to the placeholder rather than left dangling. */
+       wired to the placeholder rather than left dangling. Same for
+       cphf1 (ext_ph1_a21 -- A22_phase_uses_ph1_a21(k32)==1 below). */
     fs->cAmp0 = cAmp_l3m2_0;  fs->cAmp1  = A22_fit_placeholder;
-    fs->cphf0 = cphf_l3m2_0;  fs->cphf1  = cphf_l3m2_1;
+    fs->cphf0 = cphf_l3m2_0;  fs->cphf1  = A22_fit_placeholder;
   } else {
-    fs->hatA0 = fs->hatdA0 = fs->hatd2A0 = A22_fit_placeholder;
+    fs->A0    = fs->dA0    = fs->d2A0   = A22_fit_placeholder;
     fs->omg0  = fs->domg0  = A22_fit_placeholder;
     fs->cAmp0 = fs->cAmp1  = A22_fit_placeholder;
     fs->cphf0 = fs->cphf1  = A22_fit_placeholder;
@@ -489,30 +533,41 @@ static void A22_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im
  *  covers exactly this mode set).
  *
  *  A0/dA0/d2A0/omg0/domg0 come from this mode's own global-fit surface
- *  (A22_get_fit_set -- real for (2,2), placeholder-0 otherwise),
- *  evaluated at THIS binary's own (a0, 1-X12), then un-normalized from
- *  hat-prefixed back to plain via the eq. 63-style factor (1-Shat*omg0)
- *  (arXiv:2001.09082 eq. 63, generalized to dA0/d2A0 -- see
- *  comparable_mass_fitter.py's SPIN_AMP_NORM/_spin_amp_norm_factor, this
- *  mode's own kind='S_hat_omega', coeff=1.0).
+ *  (A22_get_fit_set -- real for (2,2)/(3,2), placeholder-0 otherwise),
+ *  evaluated at THIS binary's own (a0, 1-X12). These are PLAIN (not
+ *  hat-normalized) and used exactly as returned, with NO un-normalization
+ *  step below.
  *
  *  Amplitude coefficients (ca1..ca5) implement waveform_fit.py's
  *  'ext_tanhcosh_A2' template exactly:
  *    y(x) = ca1*tanh(ca2 x+ca3) + ca4 + ca5/cosh(ca2 x+ca3)
  *  matching A0, dA0, d2A0 at x=0 by construction (ca2,ca3 are the two
- *  free/fitted shape coefficients). Guarded against cA2==0 (the
- *  placeholder value): the algebra below divides by SQ(cA2), which a
- *  genuine fit is never exactly 0 at, but the placeholder always is.
+ *  free/fitted shape coefficients) -- UNLESS A22_amp_uses_tanhcosh_A1(k)
+ *  (currently just (3,2)), in which case cA2 is instead fixed
+ *  analytically at 0.5*alpha21_k and cA3 is the mode's sole fitted shape
+ *  coefficient ('ext_tanhcosh_A1'); the algebra is identical either way,
+ *  only which of cA2/cA3 is "the fit" differs. Guarded against cA2==0
+ *  (the placeholder value): the algebra below divides by SQ(cA2), which a
+ *  genuine fit (or the fixed 0.5*alpha21_k) is never exactly 0 at, but
+ *  the placeholder always is.
  *
- *  Phase coefficients (cb1..cb3) implement 'ext_ph2' exactly:
+ *  Phase coefficients (cb1..cb3) implement the SAME algebra for both of
+ *  this file's phase templates:
  *    phase(x) = -cb1*log((1+cb3*exp(-cb2 x))/(1+cb3))
- *  with cb2,cb3 the two free/fitted coefficients and cb1 fixed by
- *  delta_omg0 = Im(sigma_plus1) - Mbh*omg0 (the Mbh factor is NOT
- *  optional: omg0 here is in TOTAL-mass units, matching the
- *  EOB-literature omg_mrg convention, while sigmai/omega1 are in
- *  REMNANT-mass (Mbh) units, the QNM-table's own natural normalization --
- *  see compare_global_fit.py's build_global_overrides for the identical
- *  relation, verified there to machine precision). Guarded against
+ *  with cb2=d1f, cb3=d2f, and cb1 fixed by delta_omg0 = Im(sigma_plus1)
+ *  - Mbh*omg0 (the Mbh factor is NOT optional: omg0 here is in
+ *  TOTAL-mass units, matching the EOB-literature omg_mrg convention,
+ *  while sigmai/omega1 are in REMNANT-mass (Mbh) units, the QNM-table's
+ *  own natural normalization -- see compare_global_fit.py's
+ *  build_global_overrides for the identical relation, verified there to
+ *  machine precision). For the default 'ext_ph2' template, d1f/d2f are
+ *  BOTH free/fitted (cphf0/cphf1). For A22_phase_uses_ph1_a21(k) modes
+ *  (currently just (3,2), 'ext_ph1_a21'), only ONE coefficient is
+ *  fitted (cphf0) and the other is fixed analytically at alpha21_k (the
+ *  SAME QNM_coefs value cA2 above is fixed at, halved) -- the caller
+ *  passes d1f=alpha21_k, d2f=cphf0 in that case, which reproduces
+ *  ext_ph1_a21's formula exactly through this same algebra (verified
+ *  algebraically term-by-term, not just numerically). Guarded against
  *  d1f==0 or d2f==0 (placeholder) for the same reason as cA2 above.
  *
  *  With every placeholder coefficient 0, both guards trigger and
@@ -633,29 +688,39 @@ void QNMHybridFitCab_A22_lm(int k, double nu, double X1, double X2, double chi1,
      0.5*alpha21_k, not fit -- this mode's fit surface (cAmp0) then holds
      the sole free coefficient c3 directly, and cAmp1 goes unused.
      Every other mode is untouched: both cA2 (cAmp0) and cA3 (cAmp1)
-     read from the fit surface, exactly as before this option existed. */
+     read from the fit surface, exactly as before this option existed.
+     ext_ph1_a21 (A22_phase_uses_ph1_a21) is the exact phase counterpart:
+     d1f (-> cb2 in A22_build_template_coeffs) is FIXED at alpha21_k
+     instead of read from cphf1, and this mode's fit surface (cphf0)
+     holds the sole free coefficient directly in d2f (-> cb3) instead of
+     d1f (-> cb2) -- swapped relative to the default ext_ph2 slotting
+     because A22_build_template_coeffs's own algebra is
+     cb1=delta_omg0*(1+d2f)/(d1f*d2f), cb2=d1f, cb3=d2f, and matching
+     waveform_fit.py's ext_ph1_a21 (d2c=alpha21 fixed, d1c=delta_omg0*
+     (1+d1f)/(d2c*d1f), d1f=cphf0 the one free coefficient) term-by-term
+     needs d1f(here)=alpha21_k, d2f(here)=cphf0 -- verified algebraically
+     equal, not just structurally similar. */
   const int use_tanhcosh_A1 = A22_amp_uses_tanhcosh_A1(k);
+  const int use_ph1_a21     = A22_phase_uses_ph1_a21(k);
 
-  double hatA0, hatdA0, hatd2A0, omg0, domg0, cA2, cA3, d1f, d2f;
+  double A0, dA0, d2A0, omg0, domg0, cA2, cA3, d1f, d2f;
   {
     A22_fit_set_t fs;
     A22_get_fit_set(k, &fs);
-    hatA0   = fs.hatA0(Shat, nu);
-    hatdA0  = fs.hatdA0(Shat, nu);
-    hatd2A0 = fs.hatd2A0(Shat, nu);
+    A0      = fs.A0(Shat, nu);
+    dA0     = fs.dA0(Shat, nu);
+    d2A0    = fs.d2A0(Shat, nu);
     omg0    = fs.omg0(Shat, nu);
     domg0   = fs.domg0(Shat, nu);
     cA2 = use_tanhcosh_A1 ? 0.5*alpha21_k : fs.cAmp0(Shat, nu);
     cA3 = use_tanhcosh_A1 ? fs.cAmp0(Shat, nu) : fs.cAmp1(Shat, nu);
-    d1f = fs.cphf0(Shat, nu);
-    d2f = fs.cphf1(Shat, nu);
+    const double cphf0_val = fs.cphf0(Shat, nu);
+    d1f = use_ph1_a21 ? alpha21_k : cphf0_val;
+    d2f = use_ph1_a21 ? cphf0_val : fs.cphf1(Shat, nu);
   }
 
-  const double norm_factor = 1.0 - Shat*omg0;
-  const double A0   = hatA0   * norm_factor;
-  const double dA0  = hatdA0  * norm_factor;
-  const double d2A0 = hatd2A0 * norm_factor;
-
+  /* A0/dA0/d2A0 above are already PLAIN (not hat-normalized) --
+     no un-normalization step here. */
   A22_build_template_coeffs(A0, dA0, d2A0, alpha1, omega1, Mbh, omg0, cA2, cA3, d1f, d2f,
                             ca1, ca2, ca3, ca4, ca5, cb1, cb2, cb3);
 
@@ -1132,12 +1197,11 @@ static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, do
  *   + mu_own*S(l,m)(t) (A22_attach_mixed_mode, kerrorbits' own
  *   get_mixed_ringdown_waveform) -- unchanged by this function.
  *
- *   (4,3) has no dedicated (nu,spin) fit yet (hatA0_l4m3 doesn't exist --
+ *   (4,3) has no dedicated (nu,spin) fit yet (A0_l4m3 doesn't exist --
  *   A22_get_fit_set falls back to A22_fit_placeholder for k43, detected
  *   here via cA2==0.0): falls back to a local finite-difference of its own
  *   untouched (NQC stays OFF for it, see eob_wav_hlmNQC_find_a1a2a3_mrg_A22)
- *   natural inspiral trajectory instead, same as an earlier version of
- *   this function did for (3,2) too before hatA0_l3m2 existed.
+ *   natural inspiral trajectory instead.
  *
  *   @param[in] k,l,m   : mode (l,m) being attached (KMAX index k)
  *   @param[in] kprev   : KMAX index of Y(l-1,m), already attached
@@ -1591,7 +1655,7 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
     double ai0=0., ai1=0., bi0=0., bi1=0.;
 
     /* (3,2) DOES get a genuine NQC correction here, exactly like (2,2):
-       its own (nu,spin) fit (hatA0_l3m2/hatdA0_l3m2/hatd2A0_l3m2/
+       its own (nu,spin) fit (A0_l3m2/dA0_l3m2/d2A0_l3m2/
        omg0_l3m2/domg0_l3m2) is real, not placeholder, and (since
        comparable_mass_fitter.py's run_primary_fit_multistart dual-fit
        change) targets the SPHERICAL (3,2) mode -- exactly the basis this
