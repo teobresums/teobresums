@@ -10595,7 +10595,14 @@ void eob_wav_ringdown_coefs_bhns(RingdownCoefs *coef)
   }
 }
 
-/** Copy the twelve wf scalars of sample i into dyn->wavc (initial sample, eccentric PA samples, ODE loop) */
+/**
+ * Function: wavc_store
+ * --------------------
+ *   Copy the twelve wf scalars of current state into dyn->wavc at sample i.
+ *
+ *   @param[in,out] dyn : Dynamics
+ *   @param[in]     i   : sample index
+ */
 void wavc_store(Dynamics *dyn, int i)
 {
   dyn->wavc[WAVC_H][i]         = dyn->H;
