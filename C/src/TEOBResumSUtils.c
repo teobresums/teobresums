@@ -3092,8 +3092,10 @@ void Dynamics_push (Dynamics **dyn, int size)
  *   @param[in] t0: initial time
  *   @param[in] dt: time step
  *   @param[in] name: name of dynamics
+ *
+ *   @return OK, or ERROR if the interpolation failed
 */
-void Dynamics_interp (Dynamics *dyn, const int size, const double t0, const double dt, const char *name)
+int Dynamics_interp (Dynamics *dyn, const int size, const double t0, const double dt, const char *name)
 {
   /* Alloc and init aux memory */  
   Dynamics *dyn_aux;
@@ -3118,13 +3120,37 @@ void Dynamics_interp (Dynamics *dyn, const int size, const double t0, const doub
   /* Fill new time array */
   for (int i = 0; i < size; i++)
     dyn->time[i] = i*dt + t0;
-  
-  /* Interp */
-  for (int k = 0; k < EOB_DYNAMICS_NVARS; k++) 
-    interp_spline(dyn_aux->time, dyn_aux->data[k], dyn_aux->size, dyn->time, size, dyn->data[k]);
+
+  // pre-compute time-grid and related weights (same for all dyn vars)
+  int *idx = malloc(size * sizeof(int));
+  int status = find_intervals_sorted(dyn_aux->time, dyn_aux->size, dyn->time, size, idx);
+  double *h  = malloc((dyn_aux->size - 1) * sizeof(double));
+  double *l  = malloc(dyn_aux->size * sizeof(double));
+  double *mu = malloc(dyn_aux->size * sizeof(double));
+  if (status == OK)
+    status = cspline_grid_setup(dyn_aux->time, dyn_aux->size, h, l, mu);
+  if (status != OK) {
+    free(idx); free(h); free(l); free(mu);
+    Dynamics_free (dyn_aux);
+    return ERROR;
+  }
+
+  // allocate coeffs for spline
+  double *b     = malloc(dyn_aux->size * sizeof(double));
+  double *c     = malloc(dyn_aux->size * sizeof(double));
+  double *d     = malloc(dyn_aux->size * sizeof(double));
+  double *alpha = malloc(dyn_aux->size * sizeof(double));
+  double *z     = malloc(dyn_aux->size * sizeof(double));
+
+  // Interpolation on shared grid for every dyn var
+  for (int v = 0; v < EOB_DYNAMICS_NVARS; v++)
+    interp_cspline_shared_grid(dyn_aux->time, dyn_aux->data[v], dyn_aux->size,
+                                dyn->time, idx, size, h, l, mu, b, c, d, alpha, z, dyn->data[v]);
+  free(idx); free(h); free(l); free(mu); free(b); free(c); free(d); free(alpha); free(z);
 
   /* Free aux memory */
   Dynamics_free (dyn_aux);
+  return OK;
 }
 
 /**

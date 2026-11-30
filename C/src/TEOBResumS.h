@@ -916,7 +916,7 @@ void Dynamics_alloc (Dynamics **dyn, int size, const char *name);
 void Dynamics_push (Dynamics **dyn, int size);
 void Dynamics_output (Dynamics *dyn);
 void Dynamics_free (Dynamics *dyn);
-void Dynamics_interp (Dynamics *dyn, const int size, const double t0, const double dt, const char *name);
+int Dynamics_interp (Dynamics *dyn, const int size, const double t0, const double dt, const char *name);
 void Dynamics_extract (Dynamics *dyna, const double to, const double tn, Dynamics **dynb, const char *name);
 void Dynamics_join (Dynamics *dyna, Dynamics *dynb, double to);
 void DynamicsSpin_alloc (DynamicsSpin **dyn, int size);
