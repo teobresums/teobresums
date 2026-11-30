@@ -1044,13 +1044,10 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
        use the point itself */
     tOmg_pk = dyn->time[index_pk];
   } else {
-    if (EOBPars->omg_peak_poly_fit && !use_tidal) {
+    /* too few points after the peak for the fit, 3-point maximum instead */
+    const int fit_fits = (EOBPars->omg_peak_fit_npts <= index_pk) && (EOBPars->omg_peak_fit_npts < dyn->size - index_pk);
+    if (EOBPars->omg_peak_poly_fit && !use_tidal && fit_fits) {
       if (DEBUG) printf("Finding OmgOrb peak location via polynomial fit of deg. %d.\n", EOBPars->omg_peak_poly_deg);
-      if ((EOBPars->omg_peak_fit_npts > index_pk) || (EOBPars->omg_peak_fit_npts >= dyn->size - index_pk)) {
-        if (DEBUG) printf("ERROR(TEOBResumS): points requested for OmgOrb peak fit exceed dynamics array length.\n");
-        status = ERROR_RINGDOWN;
-        goto EXIT_POINT;
-      }
       double *t_ptr     = &dyn->time[index_pk-EOBPars->omg_peak_fit_npts];
       double *Omega_ptr = &dyn->data[EOB_OMGORB][index_pk-EOBPars->omg_peak_fit_npts];
       tOmg_pk = find_max_grid_poly_fit(t_ptr, Omega_ptr, EOBPars->omg_peak_poly_deg, 2*EOBPars->omg_peak_fit_npts + 1);
