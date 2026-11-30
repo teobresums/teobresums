@@ -1094,11 +1094,19 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       
       /**  Interpolate mrg on uniform grid */
       
-      /* Interp Waveform */ 
-      Waveform_lm_interp (hlm_mrg, size_mrg, tstart_mrg, dt_merger_interp, "hlm_mrg_interp");
+      /* Interp Waveform */
+      if (Waveform_lm_interp (hlm_mrg, size_mrg, tstart_mrg, dt_merger_interp, "hlm_mrg_interp")) {
+        PRERR(eob_error_msg[ERROR_INTERP]);
+        status = ERROR_INTERP;
+        goto EXIT_POINT;
+      }
       
       /* Interp Dynamics */
-      Dynamics_interp (dyn_mrg, size_mrg, tstart_mrg, dt_merger_interp, "dyn_mrg_interp");	       
+      if (Dynamics_interp (dyn_mrg, size_mrg, tstart_mrg, dt_merger_interp, "dyn_mrg_interp")) {
+        PRERR(eob_error_msg[ERROR_INTERP]);
+        status = ERROR_INTERP;
+        goto EXIT_POINT;
+      }
       
       
     } /* End of merger interp */
@@ -1281,8 +1289,12 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     if (EOBPars->interp_uniform_grid) {
       /* Interp to uniform grid the multipoles before hpc computation */
       const double dt_interp = EOBPars->dt_interp;
-      const long int size_interp = get_uniform_size(hlm->time[size-1], hlm->time[0], dt_interp); 
-      Waveform_lm_interp (hlm, size_interp, hlm->time[0], dt_interp, "hlm_interp");
+      const long int size_interp = get_uniform_size(hlm->time[size-1], hlm->time[0], dt_interp);
+      if (Waveform_lm_interp (hlm, size_interp, hlm->time[0], dt_interp, "hlm_interp")) {
+        PRERR(eob_error_msg[ERROR_INTERP]);
+        status = ERROR_INTERP;
+        goto EXIT_POINT;
+      }
       size = size_interp;
     }
 
@@ -1375,7 +1387,11 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
 	      rem the dyn size can be different from wf size */
         const double dt_interp_dyn = EOBPars->dt_interp;
         const int size_interp_dyn = get_uniform_size(dyn->time[dyn->size-1], dyn->time[0], dt_interp_dyn);
-        Dynamics_interp (dyn, size_interp_dyn, dyn->time[0], dt_interp_dyn, "dyn_interp");  
+        if (Dynamics_interp (dyn, size_interp_dyn, dyn->time[0], dt_interp_dyn, "dyn_interp")) {
+          PRERR(eob_error_msg[ERROR_INTERP]);
+          status = ERROR_INTERP;
+          goto EXIT_POINT;
+        }
       }
       Dynamics_output(dyn);
       if (use_spins == MODE_SPINS_GENERIC)
