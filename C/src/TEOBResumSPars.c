@@ -289,9 +289,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
   eobp->postadiabatic_dynamics_ecc_export=0; // DEBUG builds only: 1 = write evolution and phase grid to output_dir
   eobp->postadiabatic_dynamics_ecc_export_nodes=0; // DEBUG: > 0 = with it, multipoles on that many nodes of each mean orbit
   eobp->postadiabatic_dynamics_ecc_export_window=0.0; // DEBUG: > 0 = with it, time-domain inspiral only over that many SPA widths
-  eobp->postadiabatic_dynamics_ecc_adiab=-1.0; // hand over when timescales stop separating;
-                                               // negative is resolved to ECCPA_ADIAB in
-                                               // eob_set_params
+  eobp->postadiabatic_dynamics_ecc_adiab=0.02; // hand over when timescales stop separating
   eobp->postadiabatic_dynamics_ecc_rmin=6.;    // ... or when periapsis gets this small
 
   eobp->A_pot=A_5PNlog; 
@@ -1728,9 +1726,6 @@ int eob_set_params(int default_choice, int firstcall)
   if (VERBOSE && !DEBUG && (EOBPars->postadiabatic_dynamics_ecc_export || EOBPars->postadiabatic_dynamics_ecc_export_nodes
                             || EOBPars->postadiabatic_dynamics_ecc_export_window > 0.0))
     printf("WARNING: postadiabatic_dynamics_ecc_export options work only in a DEBUG build, ignored\n");
-  /* negative adiab: stage default */
-  if (EOBPars->postadiabatic_dynamics_ecc_adiab < 0.0)
-    EOBPars->postadiabatic_dynamics_ecc_adiab = ECCPA_ADIAB;
 
   /* Set initial conditions fun pointer */
   if (r_hyp != 0.) {

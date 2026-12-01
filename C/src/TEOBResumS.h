@@ -163,38 +163,15 @@ enum{Ix, Iy, Iz, IN3};
 #define ECCPA_NODES_MAX         (64)      /* max nodes of an orbit average (initial data) */
 #define ECCPA_NODES_DIM         (2*ECCPA_NODES_MAX) /* per-node arrays: gap series uses 2N nodes */
 #define ECCPA_HARMONICS_DIM     (ECCPA_NODES_DIM/2) /* max harmonic of a series on N nodes */
-#define ECCPA_AVG_TOL           (1e-11)   /* relative accuracy of an orbit average, error ~ C e^N */
-#define ECCPA_NODES_MIN         (4)       /* min nodes (m = 1 harmonic needed by z rates) */
-#define ECCPA_NODES_MAX_STAGE   (48)      /* max nodes in the stage */
 #define ECCPA_HARMONICS_MAX     (16)      /* harmonics kept in stored series */
-#define ECCPA_NODES_MIN_GAP     (16)      /* min nodes of gap series */
-#define ECCPA_NPER_TOL          (1e-7)    /* reconstruction sampling accuracy, sets samples per period */
 #define ECCPA_NPER_MIN          (2)       /* min samples per orbital period */
 #define ECCPA_NEWTON_RTOL       (1e-14)   /* Newton relative tolerance (r_circ, r_c) */
-#define ECCPA_DR_REL            (1e-4)    /* relative step of H_r differences (H_rr, H_rrr, H_rJ) */
-#define ECCPA_RC_SEED_TOL       (1e-10)   /* r_c seed taken as converged below this */
-#define ECCPA_RC_WIDE           (0.5)     /* r_a/r_circ above which r_c is bracketed */
 #define ECCPA_E_DIRECT          (0.02)    /* e_geo above which g(r_c), gap are differences of H */
 #define ECCPA_E_TAYLOR          (2e-4)    /* e_geo below which dr_c/dr_a, dr_c/dpphi take their e -> 0 limit */
 #define ECCPA_PROBE_RA          (1e-3)    /* r_a/r_c of the probe orbit for kappa_m */
 #define ECCPA_DU_RA             (1e-3)    /* U step of map derivatives = (this * r_c)^2 */
-#define ECCPA_TURNING_POINT_TOL (1e-12)   /* sin^2(chi) below which a point is a turning point */
-#define ECCPA_PRSTAR_DIRECT     (1e-2)    /* |prstar| above which Phi is a difference of H */
-#define ECCPA_WSTAR_TOL         (1e-13)   /* Wstar fixed point tolerance */
 #define ECCPA_DPPHI_REL         (1e-6)    /* relative pphi step of map, n, omega derivatives */
-#define ECCPA_DPPHI_REL_OSC     (1e-4)    /* relative step of D^(1), D^(2) */
 #define ECCPA_CKPT_MAX          (32)      /* max checkpoints */
-#define ECCPA_CKPT_EVERY        (16)      /* evolution samples per checkpoint */
-#define ECCPA_EVO_ATOL          (1e-10)   /* evolution abs tolerance, relative to r_c */
-#define ECCPA_EVO_RTOL          (1e-10)   /* evolution rel tolerance */
-#define ECCPA_EVO_STEP_FIRST    (0.02)    /* first step, fraction of pphi change over one RR time */
-#define ECCPA_EVO_STEP_MAX      (0.01)    /* max step, fraction of pphi */
-#define ECCPA_CROSS_TMIN        (1e-2)    /* crossing this close (fraction of step) is taken at the previous sample */
-#define ECCPA_PHASE_STENCIL     (6)       /* Lagrange points of the phase quadrature */
-#define ECCPA_PHASE_NSUB        (16)      /* subdivisions per interval of the phase quadrature */
-#define ECCPA_IC_FREQ_TOL       (1e-13)   /* IC frequency tolerance */
-#define ECCPA_IC_FREQ_TOL_FLOOR (1e-9)    /* accepted if the secant stalls (noise at high e) */
-#define ECCPA_ADIAB             (0.02)    /* default handoff adiabaticity */
 
 /** Simple/generic error handler */
 #define ERROR (1) /** generic error int */
@@ -964,7 +941,7 @@ typedef struct tagEccOscCoefs
 /** Everything one run of the eccentric PA stage computes */
 typedef struct tagPostAdDynamics
 {
-  int    nmax;                       /**< node ceiling: ECCPA_NODES_MAX, lowered to ECCPA_NODES_MAX_STAGE by stage */
+  int    nmax;                       /**< node ceiling: ECCPA_NODES_MAX, lowered for the stage */
 
   /* conservative orbit: ECCPA_ORB_CUR in use, ECCPA_ORB_AUX scratch */
   double cons_orb[ECCPA_ORB_NSLOT][ECCPA_ORB_NVARS];
