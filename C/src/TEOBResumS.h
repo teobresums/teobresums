@@ -241,9 +241,10 @@ enum{
   A_GSF,               /**< GSF A, Pade' resummed */
   A_5PNlogP33,         /**< 5PNlog resummed with P33 */
   A_5PNlogP33_newlogs, /**< 5PNlog resummed with P33, separate log resummation */
+  A_6p5PNP16,          /**< 6PN, frozen-log P16, plus 1SF 5.5PN and 6.5PN terms */
   A_NOPT               /**< number of options */
 };
-static const char* const A_opt[] = {"PN", "GSF", "5PNlogP33", "5PNlogP33_newlogs", "undefined"};
+static const char* const A_opt[] = {"PN", "GSF", "5PNlogP33", "5PNlogP33_newlogs", "6p5PNP16", "undefined"};
 
 /** List of options for orbital D potential */
 enum{
@@ -251,18 +252,20 @@ enum{
   D_GSF,            /**< GSF D, Pade' resummed */
   D_5PNP32,         /**< 5PN, Pade' resummed with P32*/ 
   D_5PNP32_newlogs, /**< 5PN, Pade' resummed with P32, separate log resummation*/ 
+  D_5PNP32_newlogs_lmr, /**< as 5PNP32_newlogs, with the analytic 5PN nu^2 coefficient */
   D_NOPT            /**< number of options */
 };
-static const char* const D_opt[] = {"PN", "GSF", "5PNP32", "5PNP32_newlogs", "undefined"};
+static const char* const D_opt[] = {"PN", "GSF", "5PNP32", "5PNP32_newlogs", "5PNP32_newlogs_lmr", "undefined"};
 
 /** List of options for orbital Q potential */
 enum{
   Q_3PN,          /**< 3PN, Taylor exp */
   Q_GSF,          /**< GSF Q, Pade' resummed */
   Q_5PNloc,       /**< 5PN local, Taylor exp */
+  Q_5PNfull,      /**< 5PN local and nonlocal, prstar^4 and prstar^6, Taylor exp */
   Q_NOPT          /**< number of options */
 };
-static const char* const Q_opt[] = {"PN", "GSF", "5PNloc", "undefined"};
+static const char* const Q_opt[] = {"PN", "GSF", "5PNloc", "5PNfull", "undefined"};
 enum{
   a6c_fits_NO,                /**< no fits */
   a6c_fits_V0,                /**< V0 fits, Nagar et al 2018 */
@@ -1126,13 +1129,16 @@ void eob_metric_A5PNlog(double r, double nu, double *A, double *dA, double *d2A)
 void eob_metric_AGSF(double r, double nu, double *A, double *dA, double *d2A);
 void eob_metric_A5PNlogP33(double r, double nu, double *A, double *dA, double *d2A);
 void eob_metric_A5PNlogP33_newlogs(double r, double nu, double *A, double *dA, double *d2A);
+void eob_metric_A6p5PNP16(double r, double nu, double *A, double *dA, double *d2A);
 void eob_metric_D3PN(double r, double nu, double *D, double *dD, double *d2D);
 void eob_metric_DGSF(double r, double nu, double *D, double *dD, double *d2D);
 void eob_metric_D5PNP32(double r, double nu, double *D, double *dD, double *d2D);
 void eob_metric_D5PNP32_newlogs(double r, double nu, double *D, double *dD, double *d2D);
+void eob_metric_D5PNP32_newlogs_lmr(double r, double nu, double *D, double *dD, double *d2D);
 void eob_metric_Q3PN(double r, double prstar, double nu, double *Q, double *dQ_du, double *dQ_dprstar, double *d2Q_du2, double *ddQ_drdprstar, double *d2Q_dprstar2, double *d3Q_du2dprstar, double *d3Q_dudprstar2, double *d3Q_dprstar3);
 void eob_metric_QGSF(double r, double prstar, double nu, double *Q, double *dQ_du, double *dQ_dprstar, double *d2Q_du2, double *ddQ_drdprstar, double *d2Q_dprstar2, double *d3Q_du2dprstar, double *d3Q_dudprstar2, double *d3Q_dprstar3);
 void eob_metric_Q5PNloc(double r, double prstar, double nu, double *Q, double *dQ_du, double *dQ_dprstar, double *d2Q_du2, double *ddQ_drdprstar, double *d2Q_dprstar2, double *d3Q_du2dprstar, double *d3Q_dudprstar2, double *d3Q_dprstar3);
+void eob_metric_Q5PNfull(double r, double prstar, double nu, double *Q, double *dQ_du, double *dQ_dprstar, double *d2Q_du2, double *ddQ_drdprstar, double *d2Q_dprstar2, double *d3Q_du2dprstar, double *d3Q_dudprstar2, double *d3Q_dprstar3);
 void eob_metric_Atidal(double r, Dynamics *dyn, double *AT, double *dAT, double *d2AT);
 void eob_metric_Btidal(double r, Dynamics *dyn, double *BT, double *dBT, double *d2BT);
 void eob_metric(double r, double prstar, Dynamics *dyn, double *A, double *B, double *dA, double *d2A, double *dB, double *d2B,

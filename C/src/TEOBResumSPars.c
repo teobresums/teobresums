@@ -1232,6 +1232,8 @@ int eob_set_params(int default_choice, int firstcall)
     eob_metric_Apotential = &eob_metric_A5PNlogP33;
   } else if (EOBPars->A_pot == A_5PNlogP33_newlogs) {
     eob_metric_Apotential = &eob_metric_A5PNlogP33_newlogs;
+  } else if (EOBPars->A_pot == A_6p5PNP16) {
+    eob_metric_Apotential = &eob_metric_A6p5PNP16;
   } else {
     PRERR("Unknown option for A potential");
     return 1;
@@ -1245,6 +1247,8 @@ int eob_set_params(int default_choice, int firstcall)
     eob_metric_Dpotential = &eob_metric_D5PNP32;
   } else if (EOBPars->D_pot == D_5PNP32_newlogs) {
     eob_metric_Dpotential = &eob_metric_D5PNP32_newlogs;
+  } else if (EOBPars->D_pot == D_5PNP32_newlogs_lmr) {
+    eob_metric_Dpotential = &eob_metric_D5PNP32_newlogs_lmr;
   } else {
     PRERR("Unknown option for D potential");
     return 1;
@@ -1256,6 +1260,8 @@ int eob_set_params(int default_choice, int firstcall)
     eob_metric_Qpotential = &eob_metric_QGSF;
   } else if (EOBPars->Q_pot == Q_5PNloc) {
     eob_metric_Qpotential = &eob_metric_Q5PNloc;
+  } else if (EOBPars->Q_pot == Q_5PNfull) {
+    eob_metric_Qpotential = &eob_metric_Q5PNfull;
   } else {
     PRERR("Unknown option for Q potential");
     return 1;
@@ -1788,7 +1794,7 @@ void EOBParameters_set_key_val(EOBParameters *eobp, char *key, char *val)
 
   if (STREQUAL(key,"D_pot")) {
     val = string_trim(val);
-    for (eobp->D_pot=0; eobp->D_pot<=A_NOPT;  eobp->D_pot++) {
+    for (eobp->D_pot=0; eobp->D_pot<=D_NOPT;  eobp->D_pot++) {
       if (eobp->D_pot == D_NOPT) {
         eobp->D_pot = D_3PN;
         if (VERBOSE) printf("D_pot '%s' undefined, set to '%s'\n",
