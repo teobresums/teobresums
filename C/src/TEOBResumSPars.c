@@ -633,6 +633,10 @@ int eob_set_params(int default_choice, int firstcall)
   if ((EOBPars->ecc != 0.) || (EOBPars->r_hyp != 0.))
     EOBPars->model = MODEL_DALI;
 
+  /* interp_hlm interpolates the inspiral multipoles between radial nodes: quasi-circular orbits only */
+  if ((EOBPars->ecc > 1e-4) || (EOBPars->r_hyp != 0.))
+    EOBPars->interp_hlm = 0;
+
   if (EOBPars->spin_flx == SPIN_FLX_NOPT) {
     PRERR("spin_flx undefined");
     return 1;
