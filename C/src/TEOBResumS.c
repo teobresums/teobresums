@@ -273,7 +273,7 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   if (!(EOBPars->binary == BINARY_BNS)) store_dynamics = 1; /* NQC determination need dynamical variables */
   if (use_spins == MODE_SPINS_GENERIC) store_dynamics = 1; /* Precession needs dynamical variables */
   if (ecc != 0.)  store_dynamics = 1; /* Eccentric waveform computation needs dynamical variables (sigmoid) */
-  if (EOBPars->model == MODEL_DALI) EOBPars->postadiabatic_dynamics = 0;
+  if (EOBPars->model == MODEL_DALI && (EOBPars->binary != BINARY_LMR || ecc > 1e-4)) EOBPars->postadiabatic_dynamics = 0; /* PA only for quasi-circular LMR */
   int use_postadiab_dyn = EOBPars->postadiabatic_dynamics;
   if (use_postadiab_dyn) store_dynamics = 1;
   const double dt = EOBPars->dt;
@@ -346,10 +346,10 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   if (use_postadiab_dyn) {
     size = EOBPars->postadiabatic_dynamics_size; 
     double rmin = EOBPars->postadiabatic_dynamics_rmin;
-    size = floor(fabs(r0 - rmin)/EOBPars->postadiabatic_dynamics_dr) + 1;
-    
-    /* If initial radius is too close to PA limit then skip PA and go directly to ODE */
-    if (size - 1 < POSTADIABATIC_NSTEP_MIN) {
+    size = floor((r0 - rmin)/EOBPars->postadiabatic_dynamics_dr) + 1;
+
+    /* If initial radius is below or too close to PA limit then skip PA and go directly to ODE */
+    if (r0 <= rmin || size - 1 < POSTADIABATIC_NSTEP_MIN) {
       size = chunk;
       use_postadiab_dyn = 0;
     }

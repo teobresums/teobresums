@@ -225,8 +225,10 @@ enum{
   BINARY_BNS,            /**< binary neutron star */
   BINARY_BHNS,           /**< black hole-neutron star */
   BINARY_BHNS_TD,        /**< black hole-neutron star, tidal disruption */
+  BINARY_LMR,            /**< large-mass-ratio binary black hole (q > 10) */
   BINARY_NOPT            /**< number of binary types */
 };
+static const char* const binary_opt[] = {"BBH", "BNS", "BHNS", "BHNS_TD", "LMR", "undefined"};
 
 /** List for fits Lambda_ell(Lambda2) */
 enum{
@@ -709,7 +711,7 @@ typedef struct tagEOBParameters
   int compute_ringdown;
   
   /* options/settings */
-  int binary;                                           /**< binary type (BBH, BNS, BHNS) */
+  int binary;                                           /**< binary type (BBH, BNS, BHNS, LMR) */
   int model;                                            /**< model (Dalì, Giotto) */
   int centrifugal_radius;                               /**< NEW, INDEX FOR # {LO, NLO, NNLO, NNLOS4, NOSPIN, NOTIDES} */
   int use_flm;                                          /**< NEW, INDEX FOR  # "SSLO", "SSNLO", "SSNNLO", "HM" */
