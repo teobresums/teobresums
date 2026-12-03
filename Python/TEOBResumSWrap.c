@@ -305,6 +305,17 @@ int SetOptionalVariables(PyObject* dict){
       if (STREQUAL(val,centrifugal_radius_opt[EOBPars->centrifugal_radius])) break;
     }     
   }
+  if ( PyDict_GetItemString(dict, "use_flm_h") != NULL ) {
+    char* val;
+    val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_flm_h"));
+    for(EOBPars->use_flm_h=0; EOBPars->use_flm_h<=USEFLM_H_NOPT; EOBPars->use_flm_h++){
+      if (EOBPars->use_flm_h == USEFLM_H_NOPT) {
+        PyErr_Format(PyExc_ValueError, "use_flm_h '%s' undefined", val);
+        return 1;
+      }
+      if (STREQUAL(val,use_flm_h_opt[EOBPars->use_flm_h])) break;
+    }
+  }
   if ( PyDict_GetItemString(dict, "use_flm") != NULL ) { 
     char* val;
     val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_flm"));

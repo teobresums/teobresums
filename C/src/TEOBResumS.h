@@ -363,6 +363,14 @@ enum{
 };
 static const char* const use_flm_opt[] = {"SSLO", "SSNLO", "SSNNLO", "HM", "HM4PN22", "HM6PN3p3", "Kerr", "22PN", "22PN_nu", "22PN_nu_l13"};
 
+/** List of options for the horizon flux */
+enum{
+  USEFLM_H_LO,            /**< l = 2, leading-order spin terms (Alvi) */
+  USEFLM_H_HM,            /**< l <= 4, high-PN rho^H_lm, nonspinning */
+  USEFLM_H_NOPT           /**< number of horizon flux options */
+};
+static const char* const use_flm_h_opt[] = {"LO", "HM"};
+
 /** List of options for ODE timestepping */
 enum{
   ODE_TSTEP_UNIFORM,                       /**< uniform timestep */
@@ -705,6 +713,7 @@ typedef struct tagEOBParameters
   int model;                                            /**< model (Dalì, Giotto) */
   int centrifugal_radius;                               /**< NEW, INDEX FOR # {LO, NLO, NNLO, NNLOS4, NOSPIN, NOTIDES} */
   int use_flm;                                          /**< NEW, INDEX FOR  # "SSLO", "SSNLO", "SSNNLO", "HM" */
+  int use_flm_h;                                        /**< horizon flux, INDEX FOR "LO", "HM" */
   int use_tidal, use_spins, use_tidal_gravitomagnetic;  /**< Flag for tides, spins and gravito-magnetic tides */
   int use_geometric_units;                              /**< Flag for geometric vs SI units */
   int use_speedytail;                                   /**< Flag for fast computation of tail (speedytail) */
@@ -1169,7 +1178,9 @@ void eob_flx_Tlm(double w, double *MTlm, int kmax);
 void eob_flx_FlmNewt(double x, double nu, double *Nlm, int kmax);
 double eob_flx_HorizonFlux(double x, double Heff, double jhat, double nu);
 double eob_flx_hatFlux_l11_13(double x, double w, double Heff, double jhat, double nu);
-double eob_flx_HorizonFlux_s(double x, double Heff, double jhat, double nu, double X1, double X2, double chi1, double chi2);
+extern double (*eob_flx_HorizonFlux_s)(); /* defined in TEOBResumSPars.c */
+double eob_flx_HorizonFlux_s_LO(double x, double Heff, double jhat, double nu, double X1, double X2, double chi1, double chi2);
+double eob_flx_HorizonFlux_s_HM(double x, double Heff, double jhat, double nu, double X1, double X2, double chi1, double chi2);
 
 /* TEOBResumSWaveform.c */
 extern void (*eob_wav_hlm)(); /* defined in TEOBResumSPars.c */

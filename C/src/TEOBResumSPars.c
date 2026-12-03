@@ -44,6 +44,7 @@ void (*eob_wav_hlmNewt)();
 void (*eob_wav_hlm)();
 void (*eob_wav_flm)();
 void (*eob_wav_flm_s)();
+double (*eob_flx_HorizonFlux_s)();
 void (*eob_wav_deltalm)();
 void (*eob_wav_hlmNQC_find_a1a2a3)();
 void (*eob_wav_hlmNQC_find_a1a2a3_mrg)();
@@ -251,6 +252,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
 
   eobp->centrifugal_radius=CENTRAD_NLO; // {LO, NLO, NNLO, NNLOS4, NOSPIN, NOTIDES}
   eobp->use_flm=USEFLM_HM; // "SSLO", "SSNLO", "HM"
+  eobp->use_flm_h=USEFLM_H_LO; // "LO", "HM"
   
   eobp->compute_LR=0; // calculate LR ?
   eobp->compute_LSO=0; // calculate LSO ?
@@ -1231,6 +1233,16 @@ int eob_set_params(int default_choice, int firstcall)
     eob_nqc_deltat_lm = &eob_nqc_deltat_lm_bbh;
   }
 
+  /* Set horizon flux pointer */
+  if (EOBPars->use_flm_h == USEFLM_H_LO) {
+    eob_flx_HorizonFlux_s = &eob_flx_HorizonFlux_s_LO;
+  } else if (EOBPars->use_flm_h == USEFLM_H_HM) {
+    eob_flx_HorizonFlux_s = &eob_flx_HorizonFlux_s_HM;
+  } else {
+    PRERR("Unknown option for use_flm_h");
+    return 1;
+  }
+
   /* Set metric potentials function pointers */
   if (EOBPars->A_pot == A_5PNlog) {
     eob_metric_Apotential = &eob_metric_A5PNlog;
@@ -1774,6 +1786,18 @@ void EOBParameters_set_key_val(EOBParameters *eobp, char *key, char *val)
     }
   }
     
+  if (STREQUAL(key,"use_flm_h")) {
+    val = string_trim(val);
+    for (eobp->use_flm_h=0; eobp->use_flm_h<=USEFLM_H_NOPT; eobp->use_flm_h++) {
+      if (eobp->use_flm_h == USEFLM_H_NOPT) {
+        eobp->use_flm_h = USEFLM_H_LO;
+        if (VERBOSE) printf("use_flm_h '%s' undefined, set to '%s'\n",
+                            val, use_flm_h_opt[eobp->use_flm_h]);
+        break;
+      }
+      if (STREQUAL(val, use_flm_h_opt[eobp->use_flm_h])) break;
+    }
+  }
   if (STREQUAL(key,"use_flm")) {
     val = string_trim(val);
     for (eobp->use_flm=0; eobp->use_flm<=USEFLM_NOPT; eobp->use_flm++) {
@@ -2296,6 +2320,7 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = \"%s\"\n", "ecc_freq", ecc_freq_opt[eobp->ecc_freq]);  
   fprintf(f,"%s = \"%s\"\n", "ecc_ics", ecc_ics_opt[eobp->ecc_ics]);  
   fprintf(f,"%s = \"%s\"\n", "use_flm", use_flm_opt[eobp->use_flm]);
+  fprintf(f,"%s = \"%s\"\n", "use_flm_h", use_flm_h_opt[eobp->use_flm_h]);
   fprintf(f,"%s = \"%s\"\n", "compute_LR", INT2YESNO(eobp->compute_LR));
   fprintf(f,"%s = %.16f\n"    , "compute_LR_guess", eobp->compute_LR_guess);
   fprintf(f,"%s = \"%s\"\n", "compute_LSO", INT2YESNO(eobp->compute_LSO));
