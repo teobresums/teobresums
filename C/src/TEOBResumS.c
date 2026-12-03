@@ -25,32 +25,36 @@
 /** 
  * LINDEX
  * ------
- * Global array, given k \in [0, 35] returns associated ell, 
+ * Global array, given k \in [0, KMAX_FLX) returns associated ell,  
  * defined as external in header.
  */
-const int LINDEX[KMAX] = {
+const int LINDEX[KMAX_FLX] = {
   2,2,
   3,3,3,
   4,4,4,4,
   5,5,5,5,5,
   6,6,6,6,6,6,
   7,7,7,7,7,7,7,
-  8,8,8,8,8,8,8,8};
+  8,8,8,8,8,8,8,8,
+  9,9,9,9,9,9,9,9,9,
+  10,10,10,10,10,10,10,10,10,10};
 
 /** 
  * MINDEX
  * ------
- * Global array, given k \in [0, 35] returns associated emm, 
+ * Global array, given k \in [0, KMAX_FLX) returns associated emm, 
  * defined as external in header.
  */
-const int MINDEX[KMAX] = {
+const int MINDEX[KMAX_FLX] = {
   1,2,
   1,2,3,
   1,2,3,4,
   1,2,3,4,5,
   1,2,3,4,5,6,
   1,2,3,4,5,6,7,
-  1,2,3,4,5,6,7,8};
+  1,2,3,4,5,6,7,8,
+  1,2,3,4,5,6,7,8,9,
+  1,2,3,4,5,6,7,8,9,10};
 
 /** 
  * KINDEX
@@ -957,7 +961,7 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
  END_ODE_EVOLUTION:;
  
   /* Unwrap phase for higher modes */
-  if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (ecc != 0.)) {
+  if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || USEFLM_IS_22PN(EOBPars->use_flm) || (ecc != 0.)) {
     for (int k = 0; k < KMAX; k++) {
       if(hlm->kmask[k]){
 	      unwrap_HM(hlm->phase[k],size);

@@ -65,6 +65,7 @@
 #endif
 
 /** Macros */
+#define USEFLM_IS_22PN(o) ((o) == USEFLM_22PN || (o) == USEFLM_22PN_NU || (o) == USEFLM_22PN_NU_L13) /* 22PN flm: flux up to l = 10 */
 #define TEOBResumS_Info "TEOBResumS code (c) 2017-2022"
 #define TEOBResumS_Usage "COMMAND LINE USAGE:\n\
 ./TEOBResumS.x [options] or ./TEOBResumS.x -p [parfile_name]\n\n\
@@ -214,6 +215,8 @@ enum{
 static const char* eob_var[] = {"r","phi","Pphi","MOmega","ddor","Prstar","MOmega_orb","E"};
 
 #define KMAX (35) /** Multipolar linear index, max value */
+#define KMAX_FLX (54) /** Multipolar linear index in the flux, max value (l <= 10, 22PN flm) */
+#define NFLX_L11_13 (9) /** Flux-only multipoles l = 11, 12, 13, m = l-2, l-1, l */
 #define PMTERMS_eps (1) /** Switch on Fujita-Iyer point-mass terms. This is hard-coded here */
 
 /** List for binary type */
@@ -353,9 +356,12 @@ enum{
   USEFLM_HM_4PN22,        /**< HM amplitudes with 4PN in 22 */
   USEFLM_HM_6PN3p3,       /**< HM amplitudes with 4PN in 22, 3p3 in the other main modes, New Log Res */
   USEFLM_KERR,            /**< Kerr amplitudes */
+  USEFLM_22PN,            /**< 22PN rho_lm, flux up to l = 10 */
+  USEFLM_22PN_NU,         /**< as 22PN, with the known nu-dependence of rho_lm */
+  USEFLM_22PN_NU_L13,     /**< as 22PN_nu, plus the flux of l = 11, 12, 13 */
   USEFLM_NOPT             /**< number of flm amplitudes options */
 };
-static const char* const use_flm_opt[] = {"SSLO", "SSNLO", "SSNNLO", "HM", "HM4PN22", "HM6PN3p3", "Kerr"};
+static const char* const use_flm_opt[] = {"SSLO", "SSNLO", "SSNNLO", "HM", "HM4PN22", "HM6PN3p3", "Kerr", "22PN", "22PN_nu", "22PN_nu_l13"};
 
 /** List of options for ODE timestepping */
 enum{
@@ -428,8 +434,8 @@ static const char* const root_errors[] = {"none","root is not bracketed.","root 
 #define ROOTFINDER(i, x) {if ( ((i) = (x)) && ((i)>ROOT_ERRORS_NO) )  { PRERR(root_errors[(i)]); }}
 
 /** Maps between linear index and the corresponding (l, m) multipole indices */
-extern const int LINDEX[KMAX]; /* defined in TEOBResumS.c */
-extern const int MINDEX[KMAX]; /* defined in TEOBResumS.c */
+extern const int LINDEX[KMAX_FLX]; /* defined in TEOBResumS.c */
+extern const int MINDEX[KMAX_FLX]; /* defined in TEOBResumS.c */
 extern const int KINDEX[9][9]; /* defined in TEOBResumS.c */ //FIXME: hardcoded for KMAX=35
 
 /** Multipolar coefficients for NQC waveform */
@@ -488,6 +494,7 @@ enum {
   FIRSTCALL_EOBWAVFLMHM,          /**< first call to eob_wav_flm_HM */
   FIRSTCALL_EOBWAVFLMHM4PN22,     /**< first call to eob_wav_flm_HM_4PN22 */
   FIRSTCALL_EOBWAVFLMHM6PN3P3,    /**< first call to eob_wav_flm_HM_6PN3P3 */
+  FIRSTCALL_EOBWAVFLM22PN,        /**< first call to eob_wav_flm_22PN */
   FIRSTCALL_EOBWAVFLMKERR,        /**< first call to eob_wav_flm_Kerr */
   FIRSTCALL_EOBWAVFLMKERRS,       /**< first call to eob_wav_flm_s_Kerr */ 
   FIRSTCALL_EOBDYNSGS,            /**< first call to eob_dyn_s_gs */
@@ -1153,14 +1160,15 @@ extern double (*eob_flx_Fr)(); /* defined in TEOBResumSPars.c*/
 double eob_flx_Flux(double x, double Omega, double r_omega, double E, double Heff, double jhat, double r, double pr_star, double ddotr, Dynamics *dyn);
 double eob_flx_Flux_s(double x, double Omega, double r_omega, double E, double Heff, double jhat, double r, double pr_star, double ddotr, Dynamics *dyn);
 void eob_flx_Flux_ecc(double x, double Omega, double r_omega, double E, double Heff, double jhat, double r, double pr_star, double pphi, double rdot, double ddotr, double *Fphi, double *Fr, Dynamics *dyn);
-void eob_flx_Fphi_ecc(double r, double prstar, double pphi, double Omg, double rdot, double Fphi, double Fphi_lo, double *FlmNewt, double *Flm, double Fphi_H, double Fr, Dynamics *dyn, double *hatflm_NC);
+void eob_flx_Fphi_ecc(double r, double prstar, double pphi, double Omg, double rdot, double Fphi, double Fphi_lo, double *FlmNewt, double *Flm, double Fphi_H, double Fr, Dynamics *dyn, double *hatflm_NC, int kmax);
 double eob_flx_Fr_ecc(double r, double prstar, double pphi, Dynamics *dyn, double Fphi_qc);
 double eob_flx_Fr_ecc_BD(double r, double prstar, double pphi, Dynamics *dyn, double Fphi_qc);
 double eob_flx_Fr_ecc_next(double r, double prstar, double pphi, Dynamics *dyn, double Fphi_qc);
 double Fphi_NewtPref(double r, double Omg, double rdot, double r2dot, double r3dot, double Omgdot, double Omg2dot);
-void eob_flx_Tlm(double w, double *MTlm);
-void eob_flx_FlmNewt(double x, double nu, double *Nlm);
+void eob_flx_Tlm(double w, double *MTlm, int kmax);
+void eob_flx_FlmNewt(double x, double nu, double *Nlm, int kmax);
 double eob_flx_HorizonFlux(double x, double Heff, double jhat, double nu);
+double eob_flx_hatFlux_l11_13(double x, double w, double Heff, double jhat, double nu);
 double eob_flx_HorizonFlux_s(double x, double Heff, double jhat, double nu, double X1, double X2, double chi1, double chi2);
 
 /* TEOBResumSWaveform.c */
@@ -1185,6 +1193,8 @@ void eob_wav_flm_old(double x,double nu, double *rholm, double *flm);
 void eob_wav_flm_HM(double x,double nu, double *rholm, double *flm);
 void eob_wav_flm_HM_4PN22(double x,double nu, double *rholm, double *flm);
 void eob_wav_flm_HM_6PN3p3(double x,double nu, double *rholm, double *flm);
+void eob_wav_flm_22PN(double x, double nu, double *rholm, double *flm);
+void eob_wav_flm_22PN_nu(double x, double nu, double *rholm, double *flm);
 void eob_wav_flm_Kerr(double x,double nu, double *rholm, double *flm);
 extern void (*eob_wav_flm_s)(); /* defined in TEOBResumSPars.c */
 void eob_wav_flm_s_SSNLO(double x, double nu, double X1, double X2, double chi1, double chi2, double a1, double a2, double C_Q1, double C_Q2, int usetidal, double *rholm, double *flm);

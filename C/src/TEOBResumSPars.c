@@ -1152,6 +1152,14 @@ int eob_set_params(int default_choice, int firstcall)
     eob_wav_ringdown = &eob_wav_ringdown_HM; 
     eob_flx_Fr       = &eob_flx_Fr_ecc_next;
   }
+  else if (USEFLM_IS_22PN(EOBPars->use_flm)) {
+    eob_wav_hlmNewt  = &eob_wav_hlmNewt_HM;
+    eob_wav_flm      = (EOBPars->use_flm == USEFLM_22PN) ? &eob_wav_flm_22PN : &eob_wav_flm_22PN_nu;
+    eob_wav_flm_s    = &eob_wav_flm_s_HM;
+    eob_wav_deltalm  = &eob_wav_deltalm_HM;
+    eob_wav_ringdown = &eob_wav_ringdown_HM;
+    eob_flx_Fr       = &eob_flx_Fr_ecc_next;
+  }
   else if (EOBPars->use_flm == USEFLM_HM_4PN22) {
     eob_wav_hlmNewt  = &eob_wav_hlmNewt_HM;
     eob_wav_flm      = &eob_wav_flm_HM_4PN22;
