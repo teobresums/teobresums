@@ -429,6 +429,99 @@ void eob_metric_A5PNlogP33_newlogs(double r, double nu, double *A, double *dA, d
 }
 
 
+/**
+ *  Function : eob_metric_A6p5PNP16
+ *  -------------------------------
+ *   EOB Metric A function: frozen-log Pade' P^1_6 of the 6PN series, plus the O(nu) 5.5PN and 6.5PN
+ *   terms outside the Pade'. a6c = EOBPars->a6c is the linear-in-nu 5PN constant.
+ *   The Pade' is evaluated as 1/[6/1] of 1/A; derivatives in u are exact (log u = L, dL/du = 1/u).
+ *   Ref.: Eq. (5) of arXiv:2611.32840.
+ *
+ *    @param[in]  r    : radial separation
+ *    @param[in]  nu   : symmetric mass ratio
+ *    @param[out] A    : A potential evaluated at r
+ *    @param[out] dA   : dA/du,   with u=1/r
+ *    @param[out] d2A  : d2A/du2, with u=1/r
+ */
+void eob_metric_A6p5PNP16(double r, double nu, double *A, double *dA, double *d2A)
+{
+  const double pi2 = Pi*Pi;
+  const double pi4 = pi2*pi2;
+  const double u   = 1./r;
+
+  /* coefficients */
+  const double a4c      = 94./3. - 41./32.*pi2;
+  const double a5c0     = -4237./60. + 2275./512.*pi2 + 256./5.*Log2 + 128./5.*EulerGamma;
+  const double a5c1     = -221./6. + 41./32.*pi2;
+  const double a5log    = 64./5.;
+  const double a6c2SF   = (-1718599./1575. + 25911./256.*pi2) + (64./5. - 288./5.*EulerGamma + 928./35.*Log2 - 972./7.*Log3);
+  const double a6log    = -7004./105. - 144./5.*nu;
+  const double a7c      = 206740./567.*Log2 - 5044./405.*EulerGamma - 1360201207./907200. - 4617./14.*Log3
+                          - 2800873./262144.*pi4 + 608698367./1769472.*pi2;
+  const double a7log    = -2522./405.;
+  const double a6       = EOBPars->a6c + nu*a6c2SF;
+  const double ahalf[2] = { 13696./525.*Pi, -512501./3675.*Pi };   /* a65, a75 (1SF) */
+
+  /* Taylor coefficients of A: c_k = ck0 + ck1 L, L = log u; dc_k/du = ck1/u, d2c_k/du2 = -ck1/u^2 */
+  const double L = log(u);
+  const double ck0[8] = {1., -2., 0., 2.*nu, nu*a4c, nu*(a5c0 + nu*a5c1), nu*a6, nu*a7c};
+  const double ck1[8] = {0., 0., 0., 0., 0., nu*a5log, nu*a6log, nu*a7log};
+  double c[8], dc[8], d2c[8];
+  for (int k = 0; k < 8; k++) {
+    c[k]   = ck0[k] + ck1[k]*L;
+    dc[k]  = ck1[k]/u;
+    d2c[k] = -ck1[k]/(u*u);
+  }
+
+  /* g = 1/A as a series in u, g_k = -sum_j c_j g_(k-j), and its u-derivatives */
+  double g[8], dg[8], d2g[8];
+  g[0] = 1.; dg[0] = 0.; d2g[0] = 0.;
+  for (int k = 1; k < 8; k++) {
+    g[k] = 0.; dg[k] = 0.; d2g[k] = 0.;
+    for (int j = 1; j <= k; j++) {
+      g[k]   -= c[j]*g[k-j];
+      dg[k]  -= dc[j]*g[k-j] + c[j]*dg[k-j];
+      d2g[k] -= d2c[j]*g[k-j] + 2.*dc[j]*dg[k-j] + c[j]*d2g[k-j];
+    }
+  }
+
+  /* A = Num/Den, Num = g6 - g7 u, Den = sum_k t_k u^k, t_k = g6 g_k - g7 g_(k-1) */
+  const double Num   = g[6] - g[7]*u;
+  const double dNum  = dg[6] - dg[7]*u - g[7];
+  const double d2Num = d2g[6] - d2g[7]*u - 2.*dg[7];
+  double Den = 0., dDen = 0., d2Den = 0.;
+  for (int k = 0; k <= 6; k++) {
+    double t   = g[6]*g[k];
+    double dt  = dg[6]*g[k] + g[6]*dg[k];
+    double d2t = d2g[6]*g[k] + 2.*dg[6]*dg[k] + g[6]*d2g[k];
+    if (k >= 1) {
+      t   -= g[7]*g[k-1];
+      dt  -= dg[7]*g[k-1] + g[7]*dg[k-1];
+      d2t -= d2g[7]*g[k-1] + 2.*dg[7]*dg[k-1] + g[7]*d2g[k-1];
+    }
+    const double uk = gsl_pow_int(u, k);
+    Den   += t*uk;
+    dDen  += dt*uk + ((k >= 1) ? k*t*uk/u : 0.);
+    d2Den += d2t*uk + ((k >= 1) ? 2.*k*dt*uk/u : 0.) + ((k >= 2) ? k*(k-1)*t*uk/(u*u) : 0.);
+  }
+  const double AP   = Num/Den;
+  const double dAP  = (dNum - AP*dDen)/Den;
+  const double d2AP = (d2Num - 2.*dAP*dDen - AP*d2Den)/Den;
+
+  *A  = AP;
+  *dA = dAP;
+  if (d2A != NULL) *d2A = d2AP;
+
+  /* half-integer 1SF terms outside the Pade': nu (a65 u^(13/2) + a75 u^(15/2)) */
+  for (int k = 0; k < 2; k++) {
+    const double p  = 6.5 + k;
+    const double up = pow(u, p);
+    *A  += nu*ahalf[k]*up;
+    *dA += nu*ahalf[k]*p*up/u;
+    if (d2A != NULL) *d2A += nu*ahalf[k]*p*(p - 1.)*up/(u*u);
+  }
+}
+
 /** EOB Metric D function at 3PN, resummed */
 
 
@@ -835,6 +928,97 @@ void eob_metric_D5PNP32_newlogs(double r, double nu, double *D, double *dD, doub
 }
 
 /**
+ *  Function : eob_metric_D5PNP32_newlogs_lmr
+ *  ----------------------------------------
+ *    As eob_metric_D5PNP32_newlogs, with the analytic 5PN nu^2 coefficient
+ *    d5nu2 = -403259/63 + (306545/512) pi^2 ~ -491.80 (LMR). A separate copy, so that the Dali
+ *    function and its optimized code stay unchanged.
+ *    Ref.: arXiv:2611.32840, "The radial potentials" and Table S1 of the Supplemental Material;
+ *    d5nu2 from arXiv:2604.09545.
+ *
+ *    @param[in]  r    : radial separation
+ *    @param[in]  nu   : symmetric mass ratio
+ *    @param[out] D    : D potential evaluated at r
+ *    @param[out] dD   : dD/du,   with u=1/r
+ *    @param[out] d2D  : d2D/du2, with u=1/r
+ */
+void eob_metric_D5PNP32_newlogs_lmr(double r, double nu, double *D, double *dD, double *d2D)
+{
+
+  /* shortcuts */
+  double nu2 = nu*nu;
+  double pi2 = Pi*Pi;
+  double ln2  = log(2);
+  double ln3  = log(3);
+
+  double u       = 1./r;
+  double u2      = u*u;
+  double u3      = u*u2;
+  double u4      = u2*u2;
+  double logu    = log(u);
+
+
+  // 5PN nu^2 coefficient: analytic value (Porto-Riva), = -403259/63 + (306545/512) pi^2 ~ -491.80
+  double d5nu2 = -403259./63. + (306545./512.)*pi2;
+  double d2    = -6.*nu;
+  double d3    = -52.*nu + 6.*nu2;
+
+  double c1    = 533./45 - 1184./15*EulerGamma + 23761./1536*pi2  + 6496./15*ln2 - 2916./5*ln3;
+  double c2    = 296. - 123./16*pi2;
+  double d4c   = c1 + nu*c2;
+  double d4    = nu*d4c;
+
+  double d5c   = (-294464./175) + (2840./7)*EulerGamma + (-120648./35)*ln2 + (19683./7)* \
+                ln3 + ((-2216./105) - d5nu2 + (6784./15)*EulerGamma + (326656./21)* \
+                ln2 + (-58320./7)*ln3)*nu + (63707./512)*pi2 + nu2*((-1285./3) + (205./16) \
+                *pi2);
+  double d5    = nu*d5c;
+  
+
+  // define powers of coefficients
+  double d2_2 = d2*d2;
+  double d3_2 = d3*d3;
+  double d3_3 = d3_2*d3;
+  double d4_2 = d4*d4;
+
+  // we define here this variable to then comfortably 
+  // write powers of it
+  double factor = 1./(d3_2 - d2*d4);
+
+  double N1   = factor*((-1)*d3*d4 + d2*d5);
+  double N2   = -factor*((-1)*d2*d3_2 + d2_2*d4 + (-1)*d4_2 + d3*d5);
+  double N3   = factor*(d3_3 + (-2)*d2*d3*d4 + d2_2*d5);
+
+  double D1   = factor*((-1)*d3*d4 + d2*d5);
+  double D2   = -factor*((-1)*d4_2 + d3*d5);
+  
+  double Num = 1. + N1*u + N2*u2 + N3*u3;
+  double Den = 1. + D1*u + D2*u2;
+  
+  double dNum =  N1 + 2*N2*u + 3*N3*u2;
+  double dDen =  D1 + 2*D2*u;
+  double d2Num = 2*N2 + 6*N3*u;
+  double d2Den = 2*D2;
+  
+  /* Log part of D */
+  double clog      =  5.139961389961390 + 5.729729729729730*nu;
+  double flog      =  1./(1. + clog*u);
+  double dflog_du  =  -clog*flog*flog;
+  double d2flog_du =  -2.*clog*dflog_du*flog;
+  
+  double Dlog      = -39.46666666666667*flog*u4*logu;
+  double dDlog_du  = -39.46666666666667*(dflog_du*u4*logu + 4*u3*flog*logu +flog*u3);
+  double d2Dlog_du = -39.46666666666667*((d2flog_du*u4 + 8*dflog_du*u3 + 12*u2*flog)*logu + 2*dflog_du*u3 + 7*flog*u2);
+
+  // Output the derivatives in u
+  *D   =  Num/Den + nu*Dlog;
+  *dD  = (dNum*Den - Num*dDen)/(Den*Den) + nu*dDlog_du;
+  *d2D = (d2Num*Den - Num*d2Den)/(Den*Den)\
+        -2.*dDen*(dNum*Den - Num*dDen)/(Den*Den*Den) + nu*d2Dlog_du;
+
+}
+
+/**
   *  Function : eob_metric_Q3PN
   *  --------------------------
   *    EOB Metric Q function @3PN
@@ -1135,6 +1319,64 @@ void eob_metric_Q5PNloc(double r, double prstar, double nu, double *Q, double *d
 
     *d3Q_dprstar3 = prstar*( 12.*d2Q_dprstar22 + 8.*prstar2*d3Q_dprstar23 );
 
+}
+
+/**
+ *  Function : eob_metric_Q5PNfull
+ *  ------------------------------
+ *    EOB Metric Q function at 5PN, local and nonlocal, full nu dependence, Taylor expanded:
+ *    Q = prstar^4 P4(u,nu) + prstar^6 P6(u,nu), log u terms included.
+ *    Ref.: Eqs. (S1)-(S10) of the Supplemental Material of arXiv:2611.32840.
+ *    @param[in]  r      : radial separation
+ *    @param[in]  prstar : tortoise radial momentum
+ *    @param[in]  nu     : symmetric mass ratio
+ *    @param[out] Q, dQ_du, dQ_dprstar, d2Q_du2, d2Q_drdprstar, d2Q_dprstar2,
+ *                d3Q_dr2dprstar, d3Q_drdprstar2, d3Q_dprstar3 : as eob_metric_Q5PNloc
+ */
+void eob_metric_Q5PNfull(double r, double prstar, double nu, double *Q, double *dQ_du, double *dQ_dprstar,
+                     double *d2Q_du2, double *d2Q_drdprstar, double *d2Q_dprstar2,
+                     double *d3Q_dr2dprstar, double *d3Q_drdprstar2, double *d3Q_dprstar3)
+{
+  double u    = 1./r;
+  double logu = log(u);
+  double u2 = u*u, u3 = u2*u, u4 = u3*u;
+
+  double prstar2 = prstar*prstar;
+  double prstar4 = prstar2*prstar2;
+  double prstar6 = prstar4*prstar2;
+
+  /* prstar^4 sector coefficient P4(u,nu) and its u-derivatives */
+  double P4 = pow(nu,3)*(10.*pow(u,3) + 602.31854041656389*pow(u,4)) + pow(nu,2)*(-6.*pow(u,2) - 131.*pow(u,3) - 1796.1366049802413*pow(u,4) - 118.4*logu*pow(u,4)) + nu*(8.*pow(u,2) + 92.71104428495595*pow(u,3) + 452.54216699669657*pow(u,4) + 51.695238095238095*logu*pow(u,4));
+
+  double dP4 = pow(nu,3)*(30.*pow(u,2) + 2409.2741616662556*pow(u,3)) + pow(nu,2)*(-12.*u - 393.*pow(u,2) - 7302.946419920965*pow(u,3) - 473.6*logu*pow(u,3)) + nu*(16.*u + 278.13313285486785*pow(u,2) + 1861.8639060820244*pow(u,3) + 206.78095238095238*logu*pow(u,3));
+
+  double d2P4 = pow(nu,3)*(60.*u + 7227.8224849987667*pow(u,2)) + pow(nu,2)*(-12. - 786.*u - 22382.439259762895*pow(u,2) - 1420.8*logu*pow(u,2)) + nu*(16. + 556.2662657097357*u + 5792.3726706270255*pow(u,2) + 620.34285714285714*logu*pow(u,2));
+
+  /* prstar^6 sector coefficient P6(u,nu) and its u-derivatives */
+  double P6 = pow(nu,4)*(-14.*pow(u,3)) + pow(nu,3)*(6.*pow(u,2) + 188.*pow(u,3)) + pow(nu,2)*(-5.4*pow(u,2) - 89.52983273626096*pow(u,3)) + nu*(-2.7830076369522325*pow(u,2) - 33.97821221708228*pow(u,3));
+
+  double dP6 = pow(nu,4)*(-42.*pow(u,2)) + pow(nu,3)*(12.*u + 564.*pow(u,2)) + pow(nu,2)*(-10.8*u - 268.58949820878288*pow(u,2)) + nu*(-5.566015273904465*u - 101.93463665124684*pow(u,2));
+
+  double d2P6 = pow(nu,4)*(-84.*u) + pow(nu,3)*(12. + 1128.*u) + pow(nu,2)*(-10.8 - 537.17899641756576*u) + nu*(-5.566015273904465 - 203.86927330249368*u);
+
+  /* Q = prstar^4 P4 + prstar^6 P6, and derivatives (same conventions as Q5PNloc) */
+  *Q       = prstar4*P4 + prstar6*P6;
+  *dQ_du   = prstar4*dP4 + prstar6*dP6;
+  *d2Q_du2 = prstar4*d2P4 + prstar6*d2P6;
+
+  double dQ_dprstar2     = 2.*prstar2*P4  + 3.*prstar4*P6;     /* dQ/d(prstar^2)   */
+  double d2Q_dprstar22   = 2.*P4          + 6.*prstar2*P6;    /* d2Q/d(prstar^2)^2 */
+  double d3Q_dprstar23   = 6.*P6;                     /* d3Q/d(prstar^2)^3 */
+  double d2Q_dudprstar2  = 2.*prstar2*dP4 + 3.*prstar4*dP6;
+  double d3Q_du2dprstar2 = 2.*prstar2*d2P4 + 3.*prstar4*d2P6;
+  double d3Q_dudprstar22 = 2.*dP4         + 6.*prstar2*dP6;
+
+  *d2Q_drdprstar  = -2.*prstar*u2*d2Q_dudprstar2;
+  *d3Q_dr2dprstar = prstar*( 4.*u3*d2Q_dudprstar2 + 2.*u4*d3Q_du2dprstar2 );
+  *d3Q_drdprstar2 = -2.*u2*d2Q_dudprstar2 - 4.*prstar2*u2*d3Q_dudprstar22;
+  *dQ_dprstar     = 2.*prstar*dQ_dprstar2;
+  *d2Q_dprstar2   = 2.*dQ_dprstar2 + 4.*prstar2*d2Q_dprstar22;
+  *d3Q_dprstar3   = prstar*( 12.*d2Q_dprstar22 + 8.*prstar2*d3Q_dprstar23 );
 }
 
 /* Macro for the bar_alpha coefs */
