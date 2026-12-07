@@ -580,36 +580,48 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
 /**
  * Function: RDdata_set
  * --------------------
- *   Tables of the merger-ringdown model: the modes it can attach at the (2,2) peak or take
- *   from its template, the offsets at the (2,2) peak and its default knqcpeak22, kpostpeak.
+ *   Set the merger-ringdown model & func pointers:
+ *   - modes it *can* attach at the (2,2) peak or take from its template;
+ *   - offsets at the (2,2) peak 
+ *   - default knqcpeak22, kpostpeak;
+ *   - NQC and ringdown routines, template, coefficients, NQC time offsets.
  *
  *   @param[out] rd    : merger-ringdown model
  *   @param[in]  model : RINGDOWN_*, not RINGDOWN_AUTO
  */
 void RDdata_set(RDdata *rd, int model)
 {
-  rd->model = model;
+  rd->model   = model;
+  rd->nqc_set = 0;
+
+  // Init to 0
   for (int k = 0; k < KMAX; k++) {
     rd->peak22_ok[k]   = 0;
     rd->postpeak_ok[k] = 0;
     rd->dt_peak22[k]   = 0.;
     rd->kbase[k]       = -1;
   }
-  /* fits at the (2,2) peak, Pompili+ 2303.18039 */
-  rd->targets_peak22 = &eob_nqc_point_HM_peak22;
-  rd->coefs_peak22   = &QNMHybridFitCab_HM_Pompili23;
 
+  // Default values
+  rd->dt_nqc  = 2.; // NQCs 2M after the NR peak
+  rd->coefs   = &QNMHybridFitCab_HM;
+  rd->targets = &eob_nqc_point_HM;
+
+  /* Set the fitting functions and the NQC routines (default, peak22 or from postpeak) */
   switch (model) {
     case RINGDOWN_NAGAR20:
     case RINGDOWN_GONZALEZ25: {
       /* Pompili+ 2303.18039 at the (2,2) peak for (2,1), (3,3), (4,4), and for the (2,2) on request */
+      rd->targets_peak22 = &eob_nqc_point_HM_peak22_Pompili23;
+      rd->coefs_peak22   = &QNMHybridFitCab_HM_Pompili23;
       const int peak22[] = {0, 4, 8}, postpeak[] = {1, 3, 6, 7};
       rd->knqcpeak22_size = 3;
       for (int i = 0; i < rd->knqcpeak22_size; i++) {
         rd->knqcpeak22[i] = peak22[i];
         rd->peak22_ok[peak22[i]] = 1;
       }
-      if (model == RINGDOWN_NAGAR20) rd->peak22_ok[1] = 1;
+      if (model == RINGDOWN_NAGAR20)
+        rd->peak22_ok[1] = 1;
 
       /* modes with a template in QNMHybridFitCab_HM, always its spinning branch */
       const int tmpl[] = {0, 1, 3, 4, 6, 7, 8, 13};
@@ -623,6 +635,8 @@ void RDdata_set(RDdata *rd, int model)
     }
     case RINGDOWN_POMPILI23: {
       /* all its modes at the (2,2) peak, (5,5) 10 M before, (3,2), (4,3) spheroidal and mixed with (2,2), (3,3) */
+      rd->targets_peak22 = &eob_nqc_point_HM_peak22_Pompili23;
+      rd->coefs_peak22   = &QNMHybridFitCab_HM_Pompili23;
       const int modes[] = {0, 1, 3, 4, 7, 8, 13};
       rd->knqcpeak22_size = 7;
       for (int i = 0; i < rd->knqcpeak22_size; i++) {
@@ -639,6 +653,55 @@ void RDdata_set(RDdata *rd, int model)
       rd->kpostpeak_size = 0;
       break;
     }
+    case RINGDOWN_ALBANESI26: {
+      /* all modes at the (2,2) peak, (3,2) spheroidal with mixing */
+      rd->targets_peak22 = &eob_nqc_point_HM_peak22_Albanesi26;
+      rd->coefs_peak22   = &QNMHybridFitCab_HM_Albanesi26;
+      const int modes[] = {0, 1, 3, 4, 8}; // 21, 22, 32, 33, 44
+      rd->knqcpeak22_size = 5;
+      for (int i = 0; i < rd->knqcpeak22_size; i++) {
+        rd->knqcpeak22[i] = modes[i];
+        rd->peak22_ok[modes[i]] = 1;
+      }
+      rd->kbase[3] = 1; // 32 mixed with 22
+
+      /* the spherical ones can also take the NQC values from their template */
+      for (int i = 0; i < rd->knqcpeak22_size; i++)
+        if (rd->kbase[modes[i]] < 0) rd->postpeak_ok[modes[i]] = 1;
+
+      /* no fits for (4,2), (4,3): from their 2001.09082 template, as in Nagar20 */
+      const int postpeak[] = {6, 7};
+      rd->kpostpeak_size = 2;
+      for (int i = 0; i < rd->kpostpeak_size; i++) {
+        rd->kpostpeak[i] = postpeak[i];
+        rd->postpeak_ok[postpeak[i]] = 1;
+      }
+    }
+  }
+  
+  /* functions of the model. Gonzalez25 also replaces the NQC routine and the ringdown set
+     in eob_set_params from use_flm, the BHNS with tidal disruption has its own template */
+  eob_wav_ringdown_coefs_point = &eob_wav_ringdown_coefs_point_Pompili23;
+  p_eob_wav_ringdown_template  = &eob_wav_ringdown_template;
+  if (model == RINGDOWN_GONZALEZ25) {
+    rd->coefs                      = &QNMHybridFitCab_BHNS_HM;
+    rd->targets                    = &eob_nqc_point_BHNS_HM;
+    rd->targets_peak22             = &eob_nqc_point_BHNS_HM;
+    eob_wav_hlmNQC_find_a1a2a3_mrg = &eob_wav_hlmNQC_find_a1a2a3_mrg_BHNS_HM;
+    eob_wav_ringdown               = &eob_wav_ringdown_HM;
+    eob_wav_ringdown_coefs         = &eob_wav_ringdown_coefs_bhns;
+    eob_nqc_timeshift              = &eob_nqc_timeshift_bhns;
+    eob_nqc_deltat_lm              = &eob_nqc_deltat_lm_bhns;
+    if (EOBPars->binary == BINARY_BHNS_TD)
+      p_eob_wav_ringdown_template = &eob_wav_ringdown_template_td;
+  } else {
+    eob_wav_ringdown_coefs = &eob_wav_ringdown_coefs_HM;
+    eob_nqc_timeshift      = &eob_nqc_timeshift_bbh;
+    eob_nqc_deltat_lm      = &eob_nqc_deltat_lm_bbh;
+  }
+  if (model == RINGDOWN_ALBANESI26) {
+    eob_wav_ringdown_coefs_point = &eob_wav_ringdown_coefs_point_Albanesi26;
+    p_eob_wav_ringdown_template  = &eob_wav_ringdown_template_Albanesi26;
   }
 }
 
@@ -1688,25 +1751,6 @@ int eob_set_params(int default_choice, int firstcall)
       return 1;
     }
   }
-
-  // Overwrite some quantities if we are in a BHNS case
-  if (EOBPars->ringdown_model == RINGDOWN_GONZALEZ25) {
-    eob_wav_hlmNQC_find_a1a2a3_mrg = &eob_wav_hlmNQC_find_a1a2a3_mrg_BHNS_HM;
-    eob_wav_ringdown = &eob_wav_ringdown_HM;
-    eob_wav_ringdown_coefs = &eob_wav_ringdown_coefs_bhns;
-    eob_wav_ringdown_coefs_point = &eob_wav_ringdown_coefs_point_Pompili23;
-    eob_nqc_timeshift = &eob_nqc_timeshift_bhns;
-    eob_nqc_deltat_lm = &eob_nqc_deltat_lm_bhns;
-  }else{ // For BBH
-    eob_wav_ringdown_coefs = &eob_wav_ringdown_coefs_HM;
-    eob_wav_ringdown_coefs_point = &eob_wav_ringdown_coefs_point_Pompili23;
-    eob_nqc_timeshift = &eob_nqc_timeshift_bbh;
-    eob_nqc_deltat_lm = &eob_nqc_deltat_lm_bbh;
-  }
-  if (EOBPars->binary == BINARY_BHNS_TD)
-    p_eob_wav_ringdown_template = &eob_wav_ringdown_template_td;
-  else
-    p_eob_wav_ringdown_template = &eob_wav_ringdown_template;
 
   /* Set metric potentials function pointers */
   if (EOBPars->A_pot == A_5PNlog) {

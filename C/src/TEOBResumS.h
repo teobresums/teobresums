@@ -496,10 +496,11 @@ enum{
   RINGDOWN_NAGAR20,        /**< BBH, Nagar+ 2020, arXiv:2001.09082 */
   RINGDOWN_GONZALEZ25,     /**< BHNS, Gonzalez+ 2025, arXiv:2507.00113 */
   RINGDOWN_POMPILI23,      /**< BBH, Pompili+ 2023, arXiv:2303.18039, all modes at the (2,2) peak, (3,2), (4,3) mixed */
-  RINGDOWN_AUTO,           /**< Gonzalez25 for BHNS, Nagar20 otherwise, resolved in eob_set_params */
+  RINGDOWN_ALBANESI26,      /**< BBH, Albanesi+ 2026, arXiv:XXXX.YYYYY, all modes at the (2,2) peak, (3,2) mixed */
+  RINGDOWN_AUTO,           /**< Gonzalez25 for BHNS, Albanesi26 otherwise, see eob_set_params */
   RINGDOWN_NOPT,           /**< number of merger-ringdown models */
 };
-static const char* const ringdown_model_opt[] = {"Nagar20", "Gonzalez25", "Pompili23", "auto", "undefined"};
+static const char* const ringdown_model_opt[] = {"Nagar20", "Gonzalez25", "Pompili23", "Albanesi26", "auto", "undefined"};
 
 /** Omegadot for spin dynamics */
 enum{
@@ -567,34 +568,13 @@ typedef struct tagNQCdata
 typedef struct tagRingdownCoefs
 {
   double a1, a2, a3, a4;  /**< amplitude coefficients */
+  double a5;              /**< amplitude coefficient of the 1/cosh term, Albanesi26 template only */
   double b1, b2, b3, b4;  /**< phase coefficients */
   double sigmar, sigmai;  /**< QNM frequency, real and imaginary part */
   double alpha2, Apeak;   /**< tidal-disruption template only */
   double fact;            /**< template time = time in units of Mbh / fact, 1 or 1/Mbh (time in M) */
   int kbase;              /**< base mode (l-1,m) of a spheroidal template, -1 for a spherical one */
 } RingdownCoefs;
-
-/** Merger-ringdown model, set in eob_set_params from ringdown_model */
-struct tagDynamics;
-typedef struct tagRDdata
-{
-  int model;                 /**< RINGDOWN_*, with "auto" resolved from the binary */
-  int peak22_ok[KMAX];       /**< modes it can attach at the (2,2) peak, allowed in knqcpeak22 */
-  int postpeak_ok[KMAX];     /**< modes whose NQC values can be read off the template, allowed in kpostpeak */
-  double dt_peak22[KMAX];    /**< template start minus tmrg22, for the modes in knqcpeak22 */
-  int kbase[KMAX];           /**< base mode (l-1,m) of the modes with a spheroidal template at the (2,2) peak, -1 otherwise */
-  /** NQC targets of the modes in knqcpeak22, at their NQC time */
-  void (*targets_peak22)(struct tagDynamics *dyn, double *A, double *dA, double *omg, double *domg);
-  /** template coefficients of the modes in knqcpeak22 */
-  void (*coefs_peak22)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
-                       double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4,
-                       double *sigmar, double *sigmai);
-  int knqcpeak22[KMAX], knqcpeak22_size;  /**< default knqcpeak22 of the model */
-  int kpostpeak[KMAX], kpostpeak_size;    /**< default kpostpeak of the model */
-  RingdownCoefs coef[KMAX];  /**< template coefficients, filled by eob_wav_ringdown_coefs */
-} RDdata;
-
-extern RDdata *RD; /* defined in TEOBResumSPars.c */
 
 extern NQCdata *NQC; /* defined in TEOBResumS.c */
 extern int nNegAmp[KMAX]; /* modes stored with a negative amplitude, defined in TEOBResumSWaveform.c */
@@ -847,6 +827,38 @@ typedef struct tagDynamics
 
   
 } Dynamics;
+
+/** Merger-ringdown model, set in eob_set_params from ringdown_model */
+typedef struct tagRDdata
+{
+  int model;                 /**< RINGDOWN_*, with "auto" resolved from the binary */
+  int peak22_ok[KMAX];       /**< modes it can attach at the (2,2) peak, allowed in knqcpeak22 */
+  int postpeak_ok[KMAX];     /**< modes whose NQC values can be read off the template, allowed in kpostpeak */
+  double dt_peak22[KMAX];    /**< template start minus tmrg22, for the modes in knqcpeak22 */
+  int kbase[KMAX];           /**< base mode (l-1,m) of the modes with a spheroidal template at the (2,2) peak, -1 otherwise */
+  double dt_nqc;             /**< NQC point (= attachment) minus template start, for the modes not in knqcpeak22 */
+  /** template coefficients of every mode; coefs_peak22 overwrites the modes in knqcpeak22 */
+  void (*coefs)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
+                double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4,
+                double *sigmar, double *sigmai);
+  /** NQC targets of every mode at its NQC time; targets_peak22 overwrites the modes in knqcpeak22,
+      the template values the modes in kpostpeak */
+  void (*targets)(Dynamics *dyn, double *A, double *dA, double *d2A, double *omg, double *domg);
+  /** NQC targets of the modes in knqcpeak22, at their NQC time */
+  void (*targets_peak22)(Dynamics *dyn, double *A, double *dA, double *d2A, double *omg, double *domg);
+  /** template coefficients of the modes in knqcpeak22 */
+  void (*coefs_peak22)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
+                       double *ca1, double *ca2, double *ca3, double *ca4, double *ca5,
+                       double *cb1, double *cb2, double *cb3, double *cb4,
+                       double *sigmar, double *sigmai);
+  int knqcpeak22[KMAX], knqcpeak22_size;  /**< default knqcpeak22 of the model */
+  int kpostpeak[KMAX], kpostpeak_size;    /**< default kpostpeak of the model */
+  RingdownCoefs coef[KMAX];  /**< template coefficients, filled by eob_wav_ringdown_coefs */
+  int nqc_set;               /**< the NQC targets below are set, by eob_set_nqc_point */
+  double A_nqc[KMAX], dA_nqc[KMAX], d2A_nqc[KMAX], omg_nqc[KMAX], domg_nqc[KMAX]; /**< NQC targets of the run, RWZ-normalized, in M */
+} RDdata;
+
+extern RDdata *RD; /* defined in TEOBResumSPars.c */
 
 /** Parameter data type */
 typedef struct tagEOBParameters
@@ -1246,8 +1258,9 @@ double eob_c3_fit_ecc_P33_newlogs(double nu, double a1, double a2);
 double eob_c3_fit_ecc_P33_impqc(double nu, double a1, double a2);
 double eob_mrg_momg(double nu, double X1, double X2, double chi1, double chi2);
 void eob_nqc_point(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp);
-void eob_nqc_point_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp);
-void eob_nqc_point_HM_peak22(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp);
+void eob_nqc_point_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
+void eob_nqc_point_HM_peak22_Pompili23(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
+void eob_nqc_point_HM_peak22_Albanesi26(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
 void eob_nqc_point_postpeak(double tau, double Mbh, double c1A, double c2A, double c3A, double c4A, 
 			    double c1phi, double c2phi, double c3phi, double c4phi,
 			    double alpha1, double omega1,
@@ -1295,8 +1308,14 @@ void QNMHybridFitCab_Pompili23_constrained(double A, double dA, double omg, doub
                                            double c1f, double c2f, double d1f, double d2f,
                                            double *ca1, double *ca4, double *cb1);
 void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, 
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4,
+			double *ca1, double *ca2, double *ca3, double *ca4, double *ca5, double *cb1, double *cb2, double *cb3, double *cb4,
       double *sigmar, double *sigmai);
+void QNMHybridFitCab_Albanesi26_constrained(double A, double dA, double d2A, double omg, double sigmar, double sigmai,
+                                            double c1f, double c2f, double d1f, double d2f,
+                                            double *ca1, double *ca4, double *ca5, double *cb1);
+void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
+                                   double *ca1, double *ca2, double *ca3, double *ca4, double *ca5, double *cb1, double *cb2, double *cb3, double *cb4,
+                                   double *sigmar, double *sigmai);
 void QNM_coefs(double af, double *alpha21, double *alpha1, double *omega1);
 double eob_approxLR(const double nu);
 double get_mrg_timestep(double q, double chi1, double chi2);
@@ -1315,7 +1334,7 @@ void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *c
                     double *Apeak, double *alpha2);
 void peak_bhns(double nu, double kt2, double chi1, double X1, double X2, double abh, double *Apeak, double *Opeak);
 void QNM_bhns_td(double af, double *alpha1, double *alpha2, double *omega1, double *omega2, double *alpha21, double lambda, double nu, double chi1);
-void eob_nqc_point_BHNS_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp);
+void eob_nqc_point_BHNS_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
 void eob_nqc_point_test(double Mbh, double c1A, double c2A, double c3A, double c4A, 
 			    double c1phi, double c2phi, double c3phi, double c4phi,
 			    double alpha1, double omega1,
@@ -1543,11 +1562,13 @@ void eob_wav_hlmNQC(double  nu, double  r, double  prstar, double  Omega, double
 void eob_wav_hlmNQC_ecc_sigmoid(double  nu, double  r, double  prstar, double  Omega, double  ddotr, double t, Dynamics *dyn, NQCcoefs *nqc, Waveform_lm_t *hlmnqc);
 void eob_wav_hlmNQC_nospin201602(double  nu, double  r, double  prstar, double  Omega, double  ddotr, Waveform_lm_t *hlmnqc);
 void eob_wav_ringdown_template(double x, RingdownCoefs *c, double *psi);
+void eob_wav_ringdown_template_Albanesi26(double x, RingdownCoefs *c, double *psi);
 extern int (*eob_wav_ringdown)(); /* defined in TEOBResumSPars.c */
 extern void (*p_eob_wav_ringdown_template)(); /* defined in TEOBResumSPars.c */
 extern void (*eob_wav_ringdown_coefs)(); /* defined in TEOBResumSPars.c */
 extern void (*eob_wav_ringdown_coefs_point)(); /* defined in TEOBResumSPars.c */
-void eob_wav_ringdown_coefs_point_Pompili23(RingdownCoefs *c, double A, double dA, double omg);
+void eob_wav_ringdown_coefs_point_Pompili23(RingdownCoefs *c, double A, double dA, double d2A, double omg);
+void eob_wav_ringdown_coefs_point_Albanesi26(RingdownCoefs *c, double A, double dA, double d2A, double omg);
 void eob_wav_ringdown_coefs_HM(RingdownCoefs *coef);
 void RDdata_set(RDdata *rd, int model);
 void eob_wav_ringdown_attach(int k, Waveform_lm *hlm, int dynsize, double tmrg, double t_NQC, RingdownCoefs *c);
