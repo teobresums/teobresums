@@ -613,7 +613,9 @@ int eob_set_params(int default_choice, int firstcall)
     return 1;
   }
 
-  if (EOBPars->model == MODEL_DALI && EOBPars->domain == DOMAIN_FD) {
+  /* the SPA does not fit Dali's adiabatic ICs; quasi-circular LMR runs start from the quasi-circular PA solution */
+  if (EOBPars->model == MODEL_DALI && EOBPars->domain == DOMAIN_FD &&
+      !(EOBPars->binary == BINARY_LMR && EOBPars->ecc <= 1e-4 && EOBPars->r_hyp == 0. && EOBPars->use_spins != MODE_SPINS_GENERIC)) {
     PRERR("SPA with model = Dali is currently not available");
     return 1;
   }
