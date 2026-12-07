@@ -2554,7 +2554,7 @@ double PrecessingRemnantSpin(Dynamics *dyn)
  *   @param[in] aK                              : a1 + a2
  *   @param[in] Mbh                             : final mass of the remnant BH
  *   @param[in] abh                             : final spin of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[out] sigmar,sigmai                   : real and imaginary QNM frequency
  *
  */
@@ -2804,14 +2804,11 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
  *   @param[in] aK                               : a1 + a2
  *   @param[in] Mbh                              : final mass of the remnant BH
  *   @param[in] abh                              : final spin of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[out] sigmar,sigmai                   : real and imaginary part of QNM frequency
  *
  */
-void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, 
-			double Mbh, double abh,  
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-			double *sigmar, double *sigmai)
+void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
   const double a12   = X1*chi1 - X2*chi2;
   const double X12   = X1 - X2;
@@ -2851,9 +2848,9 @@ void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi
   
   for (int k=0; k<KMAX; k++) {
     modeon[k] = 0; /* off */
-    sigmar[k] = sigmai[k] = 0.;
-    ca1[k] = ca2[k] = ca3[k] = ca4[k] = 0.;
-    cb1[k] = cb2[k] = cb3[k] = cb4[k] = 0.;
+    c[k].sigmar = c[k].sigmai = 0.;
+    c[k].a1 = c[k].a2 = c[k].a3 = c[k].a4 = 0.;
+    c[k].b1 = c[k].b2 = c[k].b3 = c[k].b4 = 0.;
   }
   
   /* Defining the test-particle data used in the fits of the peak. */
@@ -3649,8 +3646,8 @@ void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi
   
   for (int k=0; k<KMAX; k++) {
     if (modeon[k]) {
-      sigmar[k] = alpha1[k];
-      sigmai[k] = omega1[k];
+      c[k].sigmar = alpha1[k];
+      c[k].sigmai = omega1[k];
       Domg[k] 	= omega1[k] - Mbh*omgmrg[k];
     }
   }
@@ -3666,23 +3663,23 @@ void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi
     if (modeon[k]) {
       c2A[k] = 0.5*alpha21[k];
       double cosh_c3A= cosh(c3A[k]);  
-      ca1[k] = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
-      ca2[k] = c2A[k];
-      ca3[k] = c3A[k];
-      ca4[k] = Amrg[k] - ca1[k]*tanh(c3A[k]);
-      cb2[k] = alpha21[k];
-      cb3[k] = c3phi[k];
-      cb4[k] = c4phi[k];
-      cb1[k] = Domg[k]*(1+c3phi[k]+c4phi[k])/(cb2[k]*(c3phi[k] + 2*c4phi[k]));
+      c[k].a1 = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
+      c[k].a2 = c2A[k];
+      c[k].a3 = c3A[k];
+      c[k].a4 = Amrg[k] - c[k].a1*tanh(c3A[k]);
+      c[k].b2 = alpha21[k];
+      c[k].b3 = c3phi[k];
+      c[k].b4 = c4phi[k];
+      c[k].b1 = Domg[k]*(1+c3phi[k]+c4phi[k])/(c[k].b2*(c3phi[k] + 2*c4phi[k]));
     }
   }
   
   /* template time in M: rates in units of 1/M */
   for (int k=0; k<KMAX; k++) {
-    ca2[k]    /= Mbh;
-    cb2[k]    /= Mbh;
-    sigmar[k] /= Mbh;
-    sigmai[k] /= Mbh;
+    c[k].a2    /= Mbh;
+    c[k].b2    /= Mbh;
+    c[k].sigmar /= Mbh;
+    c[k].sigmai /= Mbh;
   }
 }
 
@@ -3790,14 +3787,11 @@ double complex eob_wav_ringdown_mixing_mu(int m, int l, int lp, double af)
  *   @param[in] chi1                            : dimensionless spin of body 1
  *   @param[in] chi2                            : dimensionless spin of body 2
  *   @param[in] Mbh                             : final mass of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
- *   @param[out] ca5                            : not used, no 1/cosh term in this template
+ *   @param[out] c                              : postpeak template coefficients per mode, a5 not used
  *   @param[in] sigmar,sigmai                   : real and imaginary QNM frequency
  *
  */
-void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, 
-			double *ca1, double *ca2, double *ca3, double *ca4, double *ca5, double *cb1, double *cb2, double *cb3, double *cb4,
-      double *sigmar, double *sigmai)
+void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
 
   int knqcpeak22_size = EOBPars->knqcpeak22_size;  
@@ -3935,17 +3929,17 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
     }
 
     /* As in pyseobnr, c1f of the (2,2) such that the amplitude cannot grow after the peak (their sigmaR is -sigmar) */
-    if (k == 1 && -sigmar[k] > 2.*c1f*tanh(c2f))
-      c1f = -sigmar[k]/(2.*tanh(c2f));
+    if (k == 1 && -c[k].sigmar > 2.*c1f*tanh(c2f))
+      c1f = -c[k].sigmar/(2.*tanh(c2f));
 
     /* Constrained coefficients, then the fitted ones */
-    QNMHybridFitCab_Pompili23_constrained(A[k], dA[k], omg[k], sigmar[k], sigmai[k], c1f, c2f, d1f, d2f,
-                                          &ca1[k], &ca4[k], &cb1[k]);
-    ca2[k] = c1f;
-    ca3[k] = c2f;
-    cb2[k] = d1f;
-    cb3[k] = d2f;
-    cb4[k] = 0.;
+    QNMHybridFitCab_Pompili23_constrained(A[k], dA[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                          &c[k].a1, &c[k].a4, &c[k].b1);
+    c[k].a2 = c1f;
+    c[k].a3 = c2f;
+    c[k].b2 = d1f;
+    c[k].b3 = d2f;
+    c[k].b4 = 0.;
   }
 }
 
@@ -3964,13 +3958,11 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
  *   @param[in] chi1                            : dimensionless spin of body 1
  *   @param[in] chi2                            : dimensionless spin of body 2
  *   @param[in] Mbh                             : final mass of the remnant BH
- *   @param[out] ca1,...,ca5,cb1,cb2,cb3,cb4     : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[in] sigmar,sigmai                   : real and imaginary QNM frequency
  *
  */
-void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, 
-                                   double *ca1, double *ca2, double *ca3, double *ca4, double *ca5, double *cb1, double *cb2, double *cb3, double *cb4,
-                                   double *sigmar, double *sigmai)
+void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
   int knqcpeak22_size = EOBPars->knqcpeak22_size;  
   int *knqcpeak22     = EOBPars->knqcpeak22;
@@ -4098,13 +4090,13 @@ void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1,
     }
 
     /* Constrained coefficients, then the fitted ones */
-    QNMHybridFitCab_Albanesi26_constrained(A[k], dA[k], d2A[k], omg[k], sigmar[k], sigmai[k], c1f, c2f, d1f, d2f,
-                                          &ca1[k], &ca4[k], &ca5[k], &cb1[k]);
-    ca2[k] = c1f;
-    ca3[k] = c2f;
-    cb2[k] = d1f;
-    cb3[k] = d2f;
-    cb4[k] = 0.;
+    QNMHybridFitCab_Albanesi26_constrained(A[k], dA[k], d2A[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                          &c[k].a1, &c[k].a4, &c[k].a5, &c[k].b1);
+    c[k].a2 = c1f;
+    c[k].a3 = c2f;
+    c[k].b2 = d1f;
+    c[k].b3 = d2f;
+    c[k].b4 = 0.;
   }
 }
 
@@ -4761,14 +4753,11 @@ void bhns_cases(double nu, double af, double chi1, double lambda, int *binary, i
  *   @param[in] aK                               : a1 + a2
  *   @param[in] Mbh                              : final mass of the remnant BH
  *   @param[in] abh                              : final spin of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[out] sigmar,sigmai                   : real and imaginary part of QNM frequency
  *
  */
-void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, 
-			double Mbh, double abh,  
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-			double *sigmar, double *sigmai)
+void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
   const double a12   = X1*chi1 - X2*chi2;
   const double X12   = X1 - X2;
@@ -4805,9 +4794,9 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
   
   for (int k=0; k<KMAX; k++) {
     modeon[k] = 0; /* off */
-    sigmar[k] = sigmai[k] = 0.;
-    ca1[k] = ca2[k] = ca3[k] = ca4[k] = 0.;
-    cb1[k] = cb2[k] = cb3[k] = cb4[k] = 0.;
+    c[k].sigmar = c[k].sigmai = 0.;
+    c[k].a1 = c[k].a2 = c[k].a3 = c[k].a4 = 0.;
+    c[k].b1 = c[k].b2 = c[k].b3 = c[k].b4 = 0.;
   }
     
     modeon[0]  = 1;
@@ -4964,8 +4953,8 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
   
   for (int k=0; k<KMAX; k++) {
     if (modeon[k]) {
-      sigmar[k] = alpha1[k];
-      sigmai[k] = omega1[k];
+      c[k].sigmar = alpha1[k];
+      c[k].sigmai = omega1[k];
       Domg[k] 	= omega1[k] - Mbh*omgmrg[k];
     }
   }
@@ -4974,23 +4963,23 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
     if (modeon[k]) {
       c2A[k] = 0.5*alpha21[k];
       double cosh_c3A= cosh(c3A[k]);  
-      ca1[k] = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
-      ca2[k] = c2A[k];
-      ca3[k] = c3A[k];
-      ca4[k] = Amrg[k] - ca1[k]*tanh(c3A[k]);
-      cb2[k] = alpha21[k];
-      cb3[k] = c3phi[k];
-      cb4[k] = c4phi[k];
-      cb1[k] = Domg[k]*(1+c3phi[k]+c4phi[k])/(cb2[k]*(c3phi[k] + 2*c4phi[k]));
+      c[k].a1 = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
+      c[k].a2 = c2A[k];
+      c[k].a3 = c3A[k];
+      c[k].a4 = Amrg[k] - c[k].a1*tanh(c3A[k]);
+      c[k].b2 = alpha21[k];
+      c[k].b3 = c3phi[k];
+      c[k].b4 = c4phi[k];
+      c[k].b1 = Domg[k]*(1+c3phi[k]+c4phi[k])/(c[k].b2*(c3phi[k] + 2*c4phi[k]));
     }
   }
   
   /* template time in M: rates in units of 1/M */
   for (int k=0; k<KMAX; k++) {
-    ca2[k]    /= Mbh;
-    cb2[k]    /= Mbh;
-    sigmar[k] /= Mbh;
-    sigmai[k] /= Mbh;
+    c[k].a2    /= Mbh;
+    c[k].b2    /= Mbh;
+    c[k].sigmar /= Mbh;
+    c[k].sigmai /= Mbh;
   }
 }
 
@@ -5001,7 +4990,7 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
  *    disruption cases.
  *   From Gonzalez+2022 and updated for Gonzalez+ in prep.
  *
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[in] nu                               : symmetric mass ratio
  *   @param[in] X1                               : mass fraction of body 1
  *   @param[in] X2                               : mass fraction of body 2
@@ -5017,10 +5006,9 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
  *   @param[out] sigmar,sigmai                   : real and imaginary part of QNM frequency
  *
  */
-void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-                    double *sigmar, double *sigmai, double nu, double chi1, double chi2, double X1, double X2, double aK, double Mbh, double abh,
-                    double *Apeak, double *alpha2)
+void postpeak_coef(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
+  double Apeak[KMAX], alpha2[KMAX];
   const double a12   = X1*chi1 - X2*chi2;
   const double X12   = X1 - X2;
   const double Shat  = 0.5*(aK + a12*X12);
@@ -5054,9 +5042,9 @@ void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *c
 
   for (int k=0; k<KMAX; k++) {
     modeon[k] = 0; /* off */
-    sigmar[k] = sigmai[k] = 0.;
-    ca1[k] = ca2[k] = ca3[k] = ca4[k] = 0.;
-    cb1[k] = cb2[k] = cb3[k] = cb4[k] = 0.;
+    c[k].sigmar = c[k].sigmai = 0.;
+    c[k].a1 = c[k].a2 = c[k].a3 = c[k].a4 = 0.;
+    c[k].b1 = c[k].b2 = c[k].b3 = c[k].b4 = 0.;
   }
 
   modeon[1]  = 1;
@@ -5171,29 +5159,33 @@ void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *c
 	    
   /* from Nagar et al arxiv:2001.09082 */
   for (int k=0; k<KMAX; k++) {
-    sigmar[k] = alpha1[k];
-    sigmai[k] = omega1[k];
+    c[k].sigmar = alpha1[k];
+    c[k].sigmai = omega1[k];
     Domega[k] = omega1[k]-Mbh*Opeak[k];     
     /** These are the same for all modes given the constraints
      * for physically correct behaviour of the fits */
       c2A[k] = 0.5*alpha21[k];
       double cosh_c3A= cosh(c3A[k]);  
-      ca1[k] = Apeak[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
-      ca2[k] = c2A[k];
-      ca3[k] = c3A[k];
-      ca4[k] = Apeak[k] - ca1[k]*tanh(c3A[k]);
-      cb2[k] = alpha21[k];
-      cb3[k] = c3phi[k];
-      cb4[k] = c4phi[k];
-      cb1[k] = Domega[k]*(1+c3phi[k]+c4phi[k])/(cb2[k]*(c3phi[k] + 2*c4phi[k]));
+      c[k].a1 = Apeak[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
+      c[k].a2 = c2A[k];
+      c[k].a3 = c3A[k];
+      c[k].a4 = Apeak[k] - c[k].a1*tanh(c3A[k]);
+      c[k].b2 = alpha21[k];
+      c[k].b3 = c3phi[k];
+      c[k].b4 = c4phi[k];
+      c[k].b1 = Domega[k]*(1+c3phi[k]+c4phi[k])/(c[k].b2*(c3phi[k] + 2*c4phi[k]));
   }
   /* template time in M: rates in units of 1/M */
   for (int k=0; k<KMAX; k++) {
-    ca2[k]    /= Mbh;
-    cb2[k]    /= Mbh;
-    sigmar[k] /= Mbh;
-    sigmai[k] /= Mbh;
+    c[k].a2    /= Mbh;
+    c[k].b2    /= Mbh;
+    c[k].sigmar /= Mbh;
+    c[k].sigmai /= Mbh;
     alpha2[k] /= Mbh;
+  }
+  for (int k=0; k<KMAX; k++) {
+    c[k].Apeak  = Apeak[k];
+    c[k].alpha2 = alpha2[k];
   }
 }
 

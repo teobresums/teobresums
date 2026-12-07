@@ -496,7 +496,7 @@ enum{
   RINGDOWN_GONZALEZ25,     /**< BHNS, Gonzalez+ 2025, arXiv:2507.00113 */
   RINGDOWN_POMPILI23,      /**< BBH, Pompili+ 2023, arXiv:2303.18039, all modes at the (2,2) peak, (3,2), (4,3) mixed */
   RINGDOWN_ALBANESI26,      /**< BBH, Albanesi+ 2026, arXiv:XXXX.YYYYY, all modes at the (2,2) peak, (3,2) mixed */
-  RINGDOWN_AUTO,           /**< Gonzalez25 for BHNS, Albanesi26 otherwise, see eob_set_params */
+  RINGDOWN_AUTO,           /**< Gonzalez25 for BHNS, Nagar20 otherwise, see eob_set_params */
   RINGDOWN_NOPT,           /**< number of merger-ringdown models */
 };
 static const char* const ringdown_model_opt[] = {"Nagar20", "Gonzalez25", "Pompili23", "Albanesi26", "auto", "undefined"};
@@ -836,19 +836,14 @@ typedef struct tagRDdata
   int kbase[KMAX];           /**< base mode (l-1,m) of the modes with a spheroidal template at the (2,2) peak, -1 otherwise */
   double dt_nqc;             /**< NQC point (= attachment) minus template start, for the modes not in knqcpeak22 */
   /** template coefficients of every mode; coefs_peak22 overwrites the modes in knqcpeak22 */
-  void (*coefs)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
-                double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4,
-                double *sigmar, double *sigmai);
+  void (*coefs)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
   /** NQC targets of every mode at its NQC time; targets_peak22 overwrites the modes in knqcpeak22,
       the template values the modes in kpostpeak */
   void (*targets)(Dynamics *dyn, double *A, double *dA, double *d2A, double *omg, double *domg);
   /** NQC targets of the modes in knqcpeak22, at their NQC time */
   void (*targets_peak22)(Dynamics *dyn, double *A, double *dA, double *d2A, double *omg, double *domg);
   /** template coefficients of the modes in knqcpeak22 */
-  void (*coefs_peak22)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
-                       double *ca1, double *ca2, double *ca3, double *ca4, double *ca5,
-                       double *cb1, double *cb2, double *cb3, double *cb4,
-                       double *sigmar, double *sigmai);
+  void (*coefs_peak22)(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
   int knqcpeak22[KMAX], knqcpeak22_size;  /**< default knqcpeak22 of the model */
   int kpostpeak[KMAX], kpostpeak_size;    /**< default kpostpeak of the model */
   RingdownCoefs coef[KMAX];  /**< template coefficients, filled by eob_wav_ringdown_coefs */
@@ -1289,23 +1284,16 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
 		     double Mbh, double abh,  
 		     double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
 		     double *sigmar, double *sigmai);
-void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi2, double aK,
-			double Mbh, double abh,  
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-			double *sigmar, double *sigmai);
+void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
 double complex eob_wav_ringdown_mixing_mu(int m, int l, int lp, double af);
 void QNMHybridFitCab_Pompili23_constrained(double A, double dA, double omg, double sigmar, double sigmai,
                                            double c1f, double c2f, double d1f, double d2f,
                                            double *ca1, double *ca4, double *cb1);
-void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, 
-			double *ca1, double *ca2, double *ca3, double *ca4, double *ca5, double *cb1, double *cb2, double *cb3, double *cb4,
-      double *sigmar, double *sigmai);
+void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
 void QNMHybridFitCab_Albanesi26_constrained(double A, double dA, double d2A, double omg, double sigmar, double sigmai,
                                             double c1f, double c2f, double d1f, double d2f,
                                             double *ca1, double *ca4, double *ca5, double *cb1);
-void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh,
-                                   double *ca1, double *ca2, double *ca3, double *ca4, double *ca5, double *cb1, double *cb2, double *cb3, double *cb4,
-                                   double *sigmar, double *sigmai);
+void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
 void QNM_coefs(double af, double *alpha21, double *alpha1, double *omega1);
 double eob_approxLR(const double nu);
 double get_mrg_timestep(double q, double chi1, double chi2);
@@ -1315,13 +1303,8 @@ void fmode_resonance_dressing_factors(double r, Dynamics *dyn);
 void fmode_resonance_dress_QOH(Dynamics *dyn);
 void eob_bhns_fit(double a, double nu, double *mass, double *spin, double lambda, double m_bh, double a_bh);
 void bhns_cases(double nu, double af, double chi1, double lambda, int *binary, int *usetidal);
-void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, 
-			double Mbh, double abh,  
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-			double *sigmar, double *sigmai);
-void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-                    double *sigmar, double *sigmai, double nu, double chi1, double chi2, double X1, double X2, double aK, double Mbh, double abh,
-                    double *Apeak, double *alpha2);
+void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
+void postpeak_coef(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c);
 void peak_bhns(double nu, double kt2, double chi1, double X1, double X2, double abh, double *Apeak, double *Opeak);
 void QNM_bhns_td(double af, double *alpha1, double *alpha2, double *omega1, double *omega2, double *alpha21, double lambda, double nu, double chi1);
 void eob_nqc_point_BHNS_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);

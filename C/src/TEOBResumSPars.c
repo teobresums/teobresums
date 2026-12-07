@@ -601,6 +601,7 @@ void RDdata_set(RDdata *rd, int model)
     rd->postpeak_ok[k] = 0;
     rd->dt_peak22[k]   = 0.;
     rd->kbase[k]       = -1;
+    rd->coef[k]        = (RingdownCoefs) {.kbase = -1};
   }
 
   // Default values

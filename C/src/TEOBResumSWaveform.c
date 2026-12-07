@@ -6606,9 +6606,6 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
   if (!with_d2A) d2A = d2A_buf;
 
   double A_tmp, dA_tmp, omg_tmp, domg_tmp;
-  double alpha1[KMAX], omega1[KMAX];
-  double c1A[KMAX], c2A[KMAX], c3A[KMAX], c4A[KMAX], c5A[KMAX] = {0.};
-  double c1phi[KMAX], c2phi[KMAX], c3phi[KMAX], c4phi[KMAX];
 
   for (int k=0; k<KMAX; k++) {
     A[k]   = dA[k]   = 0.;
@@ -6631,11 +6628,12 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
     /* template coefficients and NQC targets of the model, at the (2,2) peak for the modes in
        knqcpeak22, then template values for the modes in kpostpeak. The BHNS NQC keeps the
        fits of every mode, also of those in knqcpeak22 */
-    RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-              c1A, c2A, c3A, c4A, c1phi, c2phi, c3phi, c4phi, alpha1, omega1);
+    // CHECKME: recomputed rather than read from RD->coef; they can differ in some edge cases,
+    // e.g. with NQC_POINT_HM_D2 or for BHNS
+    RingdownCoefs coef[KMAX] = {{0}};
+    RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
     if (nqc_point == NQC_POINT_HM)
-      RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                       c1A, c2A, c3A, c4A, c5A, c1phi, c2phi, c3phi, c4phi, alpha1, omega1);
+      RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
     RD->targets(dyn, A, dA, d2A, omg, domg);
     if (nqc_point != NQC_POINT_BHNS)
       RD->targets_peak22(dyn, A, dA, d2A, omg, domg);
@@ -6648,8 +6646,8 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
       const int k = EOBPars->kpostpeak[j];
       const int l = LINDEX[k];
       const double rwz = sqrt((l+2)*(l+1)*l*(l-1));
-      RingdownCoefs c = {c1A[k]/rwz, c2A[k], c3A[k], c4A[k]/rwz, c5A[k]/rwz, c1phi[k], c2phi[k], c3phi[k], c4phi[k],
-                         alpha1[k], omega1[k], 0., 0., -1};
+      RingdownCoefs c = coef[k]; /* RWZ-normalized amplitude */
+      c.a1 /= rwz; c.a4 /= rwz; c.a5 /= rwz; c.Apeak /= rwz;
       double d2omg_k;
       p_eob_wav_ringdown_template_derivs(dt_nqc[k], &c, &A[k], &dA[k], &d2A[k], &omg[k], &domg[k], &d2omg_k);
       if (d2omg != NULL) d2omg[k] = d2omg_k;
@@ -8283,24 +8281,15 @@ void eob_wav_ringdown_coefs_HM(RingdownCoefs *coef)
   const double X2    = EOBPars->X2;
   const double aK    = EOBPars->a1+EOBPars->a2;
 
-  double a1[KMAX], a2[KMAX], a3[KMAX], a4[KMAX], a5[KMAX] = {0.};
-  double b1[KMAX], b2[KMAX], b3[KMAX], b4[KMAX];
-  double sigmar[KMAX], sigmai[KMAX];
-  RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-            a1, a2, a3, a4, b1, b2, b3, b4,
-            sigmar, sigmai);
+  RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
 
   /* Overwrite the modes attached at the peak */
-  RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                   a1, a2, a3, a4, a5, b1, b2, b3, b4,
-                   sigmar, sigmai);
+  RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
 
   int modesatpeak22[KMAX];
   set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
-
   for (int k = 0; k < KMAX; k++)
-    coef[k] = (RingdownCoefs) {a1[k], a2[k], a3[k], a4[k], a5[k], b1[k], b2[k], b3[k], b4[k], sigmar[k], sigmai[k], 0., 0.,
-                               modesatpeak22[k] ? RD->kbase[k] : -1};
+    if (modesatpeak22[k]) coef[k].kbase = RD->kbase[k];
 }
 
 /**
@@ -10578,43 +10567,31 @@ void eob_wav_ringdown_coefs_bhns(RingdownCoefs *coef)
   const double aK    = EOBPars->a1+EOBPars->a2;
 
   /** Postpeak coefficients calculation */
-  double a1[KMAX], a2[KMAX], a3[KMAX], a4[KMAX], a5[KMAX] = {0.};
-  double b1[KMAX], b2[KMAX], b3[KMAX], b4[KMAX];
-  double sigmar[KMAX], sigmai[KMAX];
-  double alpha2[KMAX] = {0.}, Apeak[KMAX] = {0.};
   if (EOBPars->binary == BINARY_BHNS) {
     if (VERBOSE) PRSECTN("No tidal disruption cases");
-    RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-              a1, a2, a3, a4, b1, b2, b3, b4,
-              sigmar, sigmai);
+    RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
   } else {
     if (VERBOSE) PRSECTN("Tidal disruption cases");
-    postpeak_coef(a1, a2, a3, a4, b1, b2, b3, b4, sigmar, sigmai,
-                  nu, chi1, chi2, X1, X2, aK, Mbh, abh, Apeak, alpha2);
+    postpeak_coef(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
   }
 
   if (q>3 && chi1>0.85) {
     if (VERBOSE) PRSECTN("Region outside of Pompili's fits validity");
   } else {
     /* Overwrite the modes attached at the peak */
-    RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                     a1, a2, a3, a4, a5, b1, b2, b3, b4,
-                     sigmar, sigmai);
+    RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
   }
 
   if (VERBOSE) {
-    PRFORMd("a1", a1[1]);
-    PRFORMd("a2", a2[1]);
-    PRFORMd("a3", a3[1]);
-    PRFORMd("a4", a4[1]);
-    PRFORMd("b1", b1[1]);
-    PRFORMd("b2", b2[1]);
-    PRFORMd("b3", b3[1]);
-    PRFORMd("b4", b4[1]);
+    PRFORMd("a1", coef[1].a1);
+    PRFORMd("a2", coef[1].a2);
+    PRFORMd("a3", coef[1].a3);
+    PRFORMd("a4", coef[1].a4);
+    PRFORMd("b1", coef[1].b1);
+    PRFORMd("b2", coef[1].b2);
+    PRFORMd("b3", coef[1].b3);
+    PRFORMd("b4", coef[1].b4);
   }
-
-  for (int k = 0; k < KMAX; k++)
-    coef[k] = (RingdownCoefs) {a1[k], a2[k], a3[k], a4[k], a5[k], b1[k], b2[k], b3[k], b4[k], sigmar[k], sigmai[k], alpha2[k], Apeak[k], -1};
 }
 
 /**
