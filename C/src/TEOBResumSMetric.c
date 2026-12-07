@@ -513,9 +513,11 @@ void eob_metric_A6p5PNP16(double r, double nu, double *A, double *dA, double *d2
   if (d2A != NULL) *d2A = d2AP;
 
   /* half-integer 1SF terms outside the Pade': nu (a65 u^(13/2) + a75 u^(15/2)) */
+  const double u3 = u*u*u;
+  const double uhalf[2] = { u3*u3*sqrt(u), u3*u3*u*sqrt(u) };   /* u^(13/2), u^(15/2) */
   for (int k = 0; k < 2; k++) {
     const double p  = 6.5 + k;
-    const double up = pow(u, p);
+    const double up = uhalf[k];
     *A  += nu*ahalf[k]*up;
     *dA += nu*ahalf[k]*p*up/u;
     if (d2A != NULL) *d2A += nu*ahalf[k]*p*(p - 1.)*up/(u*u);
@@ -1340,24 +1342,25 @@ void eob_metric_Q5PNfull(double r, double prstar, double nu, double *Q, double *
   double u    = 1./r;
   double logu = log(u);
   double u2 = u*u, u3 = u2*u, u4 = u3*u;
+  double nu2 = nu*nu, nu3 = nu2*nu, nu4 = nu3*nu;
 
   double prstar2 = prstar*prstar;
   double prstar4 = prstar2*prstar2;
   double prstar6 = prstar4*prstar2;
 
   /* prstar^4 sector coefficient P4(u,nu) and its u-derivatives */
-  double P4 = pow(nu,3)*(10.*pow(u,3) + 602.31854041656389*pow(u,4)) + pow(nu,2)*(-6.*pow(u,2) - 131.*pow(u,3) - 1796.1366049802413*pow(u,4) - 118.4*logu*pow(u,4)) + nu*(8.*pow(u,2) + 92.71104428495595*pow(u,3) + 452.54216699669657*pow(u,4) + 51.695238095238095*logu*pow(u,4));
+  double P4 = nu3*(10.*u3 + 602.31854041656389*u4) + nu2*(-6.*u2 - 131.*u3 - 1796.1366049802413*u4 - 118.4*logu*u4) + nu*(8.*u2 + 92.71104428495595*u3 + 452.54216699669657*u4 + 51.695238095238095*logu*u4);
 
-  double dP4 = pow(nu,3)*(30.*pow(u,2) + 2409.2741616662556*pow(u,3)) + pow(nu,2)*(-12.*u - 393.*pow(u,2) - 7302.946419920965*pow(u,3) - 473.6*logu*pow(u,3)) + nu*(16.*u + 278.13313285486785*pow(u,2) + 1861.8639060820244*pow(u,3) + 206.78095238095238*logu*pow(u,3));
+  double dP4 = nu3*(30.*u2 + 2409.2741616662556*u3) + nu2*(-12.*u - 393.*u2 - 7302.946419920965*u3 - 473.6*logu*u3) + nu*(16.*u + 278.13313285486785*u2 + 1861.8639060820244*u3 + 206.78095238095238*logu*u3);
 
-  double d2P4 = pow(nu,3)*(60.*u + 7227.8224849987667*pow(u,2)) + pow(nu,2)*(-12. - 786.*u - 22382.439259762895*pow(u,2) - 1420.8*logu*pow(u,2)) + nu*(16. + 556.2662657097357*u + 5792.3726706270255*pow(u,2) + 620.34285714285714*logu*pow(u,2));
+  double d2P4 = nu3*(60.*u + 7227.8224849987667*u2) + nu2*(-12. - 786.*u - 22382.439259762895*u2 - 1420.8*logu*u2) + nu*(16. + 556.2662657097357*u + 5792.3726706270255*u2 + 620.34285714285714*logu*u2);
 
   /* prstar^6 sector coefficient P6(u,nu) and its u-derivatives */
-  double P6 = pow(nu,4)*(-14.*pow(u,3)) + pow(nu,3)*(6.*pow(u,2) + 188.*pow(u,3)) + pow(nu,2)*(-5.4*pow(u,2) - 89.52983273626096*pow(u,3)) + nu*(-2.7830076369522325*pow(u,2) - 33.97821221708228*pow(u,3));
+  double P6 = nu4*(-14.*u3) + nu3*(6.*u2 + 188.*u3) + nu2*(-5.4*u2 - 89.52983273626096*u3) + nu*(-2.7830076369522325*u2 - 33.97821221708228*u3);
 
-  double dP6 = pow(nu,4)*(-42.*pow(u,2)) + pow(nu,3)*(12.*u + 564.*pow(u,2)) + pow(nu,2)*(-10.8*u - 268.58949820878288*pow(u,2)) + nu*(-5.566015273904465*u - 101.93463665124684*pow(u,2));
+  double dP6 = nu4*(-42.*u2) + nu3*(12.*u + 564.*u2) + nu2*(-10.8*u - 268.58949820878288*u2) + nu*(-5.566015273904465*u - 101.93463665124684*u2);
 
-  double d2P6 = pow(nu,4)*(-84.*u) + pow(nu,3)*(12. + 1128.*u) + pow(nu,2)*(-10.8 - 537.17899641756576*u) + nu*(-5.566015273904465 - 203.86927330249368*u);
+  double d2P6 = nu4*(-84.*u) + nu3*(12. + 1128.*u) + nu2*(-10.8 - 537.17899641756576*u) + nu*(-5.566015273904465 - 203.86927330249368*u);
 
   /* Q = prstar^4 P4 + prstar^6 P6, and derivatives (same conventions as Q5PNloc) */
   *Q       = prstar4*P4 + prstar6*P6;
