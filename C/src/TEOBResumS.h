@@ -820,6 +820,7 @@ typedef struct tagEOBParameters
   int time_shift_TD;         /**< Time shift TD waveform to have merger at t=0 */
   double df;                 /**< Frequency step */
   int interp_freqs;          /**< Flag to interpolate on a user-given frequency array */
+  int fd_mrg_dft;            /**< FD: above merger, DFT of the merger-ringdown waveform instead of the analytic prolongation */
   double *freqs;             /**< Frequency array */
   int freqs_size;            /**< Size of frequency array */
 } EOBParameters;

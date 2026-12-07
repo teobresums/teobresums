@@ -518,6 +518,9 @@ int SetOptionalVariables(PyObject* dict){
   if ( PyDict_GetItemString(dict,"time_shift_FD") != NULL ) { 
     EOBPars->time_shift_FD = YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "time_shift_FD")));
   }
+  if ( PyDict_GetItemString(dict, "fd_mrg_dft") != NULL ) {
+    EOBPars->fd_mrg_dft = YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "fd_mrg_dft")));
+  }
   if ( PyDict_GetItemString(dict,"interp_freqs") != NULL ) {
     EOBPars->interp_freqs = YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "interp_freqs")));
   }

@@ -225,6 +225,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
   eobp->time_shift_FD=1;
   eobp->df = 1.;
   eobp->interp_freqs=0;
+  eobp->fd_mrg_dft=0; // 0: analytic prolongation; 1: DFT
   double fr[] = {30.};      //indexes of multipoles to use
   eobp->freqs_size = 1;
   eobp->freqs = malloc (eobp->freqs_size * sizeof(double));
@@ -480,6 +481,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
     eobp->nqc_coefs_flx             = NQC_FLX_NONE;
     eobp->use_flm                   = USEFLM_22PN;
     eobp->use_flm_h                 = USEFLM_H_HM;
+    eobp->fd_mrg_dft                = 1;
     eobp->use_a6c_fits              = a6c_fits_NO;
     eobp->use_cN3LO_fits            = cN3LO_fits_NO;
     eobp->A_pot                     = A_6p5PNP16;
@@ -2119,6 +2121,9 @@ if (STREQUAL(val,ode_tstep_opt[eobp->ode_timestep])) break;
   if (STREQUAL(key,"df")) {
     eobp->df = par_get_d(val);
    }
+  if (STREQUAL(key,"fd_mrg_dft")) {
+    eobp->fd_mrg_dft = YESNO2INT(string_trim(val));
+  }
 
   /* Conventions */ 
   if (STREQUAL(key,"time_shift_TD")) {
@@ -2351,6 +2356,7 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = %.16f\n" , "dt_interp", eobp->dt_interp);
   fprintf(f,"%s = %.16f\n" , "srate_interp", eobp->srate_interp);
   fprintf(f,"%s = \"%s\"\n", "interp_uniform_grid", INT2YESNO(eobp->interp_uniform_grid));
+  fprintf(f,"%s = \"%s\"\n", "fd_mrg_dft", INT2YESNO(eobp->fd_mrg_dft));
   fprintf(f,"%s = \"%s\"\n", "A_pot", A_opt[eobp->A_pot]);
   fprintf(f,"%s = \"%s\"\n", "D_pot", D_opt[eobp->D_pot]);
   fprintf(f,"%s = \"%s\"\n", "Q_pot", Q_opt[eobp->Q_pot]);
