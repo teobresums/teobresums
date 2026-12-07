@@ -18,12 +18,11 @@
 
 #include <gsl/gsl_math.h>
 #include <gsl/gsl_sf.h>
-#include <gsl/gsl_complex.h>
 #include <gsl/gsl_complex_math.h>
+#include <gsl/gsl_complex.h>
 #include <gsl/gsl_roots.h>
 #include <gsl/gsl_multiroots.h>
 #include <gsl/gsl_errno.h>
-#include <gsl/gsl_complex.h>
 #include <gsl/gsl_spline.h>
 #include <gsl/gsl_matrix.h>
 #include <gsl/gsl_odeiv2.h>
@@ -572,7 +571,6 @@ typedef struct tagRingdownCoefs
   double b1, b2, b3, b4;  /**< phase coefficients */
   double sigmar, sigmai;  /**< QNM frequency, real and imaginary part */
   double alpha2, Apeak;   /**< tidal-disruption template only */
-  double fact;            /**< template time = time in units of Mbh / fact, 1 or 1/Mbh (time in M) */
   int kbase;              /**< base mode (l-1,m) of a spheroidal template, -1 for a spherical one */
 } RingdownCoefs;
 
@@ -1261,14 +1259,6 @@ void eob_nqc_point(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp
 void eob_nqc_point_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
 void eob_nqc_point_HM_peak22_Pompili23(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
 void eob_nqc_point_HM_peak22_Albanesi26(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp);
-void eob_nqc_point_postpeak(double tau, double Mbh, double c1A, double c2A, double c3A, double c4A, 
-			    double c1phi, double c2phi, double c3phi, double c4phi,
-			    double alpha1, double omega1,
-			    double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp);
-void eob_nqc_point_postpeak_d2(double Mbh, double c1A, double c2A, double c3A, double c4A, 
-			    double c1phi, double c2phi, double c3phi, double c4phi,
-			    double alpha1, double omega1,
-			    double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp, double *d2omg_tmp);
 double eob_nqc_dtfit(const double chi, const double chi0);
 extern void (*eob_nqc_deltat_lm)(); /* defined in TEOBResumSPars.c*/
 void eob_nqc_deltat_lm_bbh(double *Dt_lm);
@@ -1563,8 +1553,13 @@ void eob_wav_hlmNQC_ecc_sigmoid(double  nu, double  r, double  prstar, double  O
 void eob_wav_hlmNQC_nospin201602(double  nu, double  r, double  prstar, double  Omega, double  ddotr, Waveform_lm_t *hlmnqc);
 void eob_wav_ringdown_template(double x, RingdownCoefs *c, double *psi);
 void eob_wav_ringdown_template_Albanesi26(double x, RingdownCoefs *c, double *psi);
+void eob_wav_ringdown_template_derivs(double x, RingdownCoefs *c,
+                                      double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg);
+void eob_wav_ringdown_template_derivs_Albanesi26(double x, RingdownCoefs *c,
+                                                 double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg);
 extern int (*eob_wav_ringdown)(); /* defined in TEOBResumSPars.c */
 extern void (*p_eob_wav_ringdown_template)(); /* defined in TEOBResumSPars.c */
+extern void (*p_eob_wav_ringdown_template_derivs)(); /* defined in TEOBResumSPars.c */
 extern void (*eob_wav_ringdown_coefs)(); /* defined in TEOBResumSPars.c */
 extern void (*eob_wav_ringdown_coefs_point)(); /* defined in TEOBResumSPars.c */
 void eob_wav_ringdown_coefs_point_Pompili23(RingdownCoefs *c, double A, double dA, double d2A, double omg);

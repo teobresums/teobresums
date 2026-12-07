@@ -52,6 +52,7 @@ int (*eob_wav_hlmNQC_find_a1a2a3)();
 int (*eob_wav_hlmNQC_find_a1a2a3_mrg)();
 int (*eob_wav_ringdown)();
 void (*p_eob_wav_ringdown_template)();
+void (*p_eob_wav_ringdown_template_derivs)();
 void (*eob_wav_ringdown_coefs)();
 void (*eob_wav_ringdown_coefs_point)();
 double (*eob_nqc_timeshift)();
@@ -683,6 +684,7 @@ void RDdata_set(RDdata *rd, int model)
      in eob_set_params from use_flm, the BHNS with tidal disruption has its own template */
   eob_wav_ringdown_coefs_point = &eob_wav_ringdown_coefs_point_Pompili23;
   p_eob_wav_ringdown_template  = &eob_wav_ringdown_template;
+  p_eob_wav_ringdown_template_derivs = &eob_wav_ringdown_template_derivs;
   if (model == RINGDOWN_GONZALEZ25) {
     rd->coefs                      = &QNMHybridFitCab_BHNS_HM;
     rd->targets                    = &eob_nqc_point_BHNS_HM;
@@ -692,6 +694,8 @@ void RDdata_set(RDdata *rd, int model)
     eob_wav_ringdown_coefs         = &eob_wav_ringdown_coefs_bhns;
     eob_nqc_timeshift              = &eob_nqc_timeshift_bhns;
     eob_nqc_deltat_lm              = &eob_nqc_deltat_lm_bhns;
+    /* CHECKME: the NQC of BHNS_TD takes its values from the BHNS fits with the standard template,
+       not from the tidal-disruption one */
     if (EOBPars->binary == BINARY_BHNS_TD)
       p_eob_wav_ringdown_template = &eob_wav_ringdown_template_td;
   } else {
@@ -702,6 +706,7 @@ void RDdata_set(RDdata *rd, int model)
   if (model == RINGDOWN_ALBANESI26) {
     eob_wav_ringdown_coefs_point = &eob_wav_ringdown_coefs_point_Albanesi26;
     p_eob_wav_ringdown_template  = &eob_wav_ringdown_template_Albanesi26;
+    p_eob_wav_ringdown_template_derivs = &eob_wav_ringdown_template_derivs_Albanesi26;
   }
 }
 

@@ -6605,7 +6605,7 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
   double d2A_buf[KMAX];
   if (!with_d2A) d2A = d2A_buf;
 
-  double A_tmp, dA_tmp, d2A_tmp, omg_tmp, domg_tmp, d2omg_tmp;
+  double A_tmp, dA_tmp, omg_tmp, domg_tmp;
   double alpha1[KMAX], omega1[KMAX];
   double c1A[KMAX], c2A[KMAX], c3A[KMAX], c4A[KMAX], c5A[KMAX] = {0.};
   double c1phi[KMAX], c2phi[KMAX], c3phi[KMAX], c4phi[KMAX];
@@ -6647,25 +6647,12 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
     for (int j=0; j<EOBPars->kpostpeak_size; j++) {
       const int k = EOBPars->kpostpeak[j];
       const int l = LINDEX[k];
-      c1A[k] /= sqrt((l+2)*(l+1)*l*(l-1));
-      c4A[k] /= sqrt((l+2)*(l+1)*l*(l-1));
-
-      if (nqc_point == NQC_POINT_HM_D2) {
-        eob_nqc_point_postpeak_d2(Mbh, c1A[k], c2A[k], c3A[k], c4A[k],
-                                  c1phi[k], c2phi[k], c3phi[k], c4phi[k], alpha1[k], omega1[k],
-                                  &A_tmp, &dA_tmp, &d2A_tmp, &omg_tmp, &domg_tmp, &d2omg_tmp);
-        d2A[k]   = d2A_tmp;
-        d2omg[k] = d2omg_tmp;
-      } else {
-        const double tau_postpeak = dt_nqc[k]/Mbh;
-        eob_nqc_point_postpeak(tau_postpeak, Mbh, c1A[k], c2A[k], c3A[k], c4A[k],
-                               c1phi[k], c2phi[k], c3phi[k], c4phi[k], alpha1[k], omega1[k],
-                               &A_tmp, &dA_tmp, &omg_tmp, &domg_tmp);
-      }
-      A[k]    = A_tmp;
-      dA[k]   = dA_tmp;
-      omg[k]  = omg_tmp;
-      domg[k] = domg_tmp;
+      const double rwz = sqrt((l+2)*(l+1)*l*(l-1));
+      RingdownCoefs c = {c1A[k]/rwz, c2A[k], c3A[k], c4A[k]/rwz, c5A[k]/rwz, c1phi[k], c2phi[k], c3phi[k], c4phi[k],
+                         alpha1[k], omega1[k], 0., 0., -1};
+      double d2omg_k;
+      p_eob_wav_ringdown_template_derivs(dt_nqc[k], &c, &A[k], &dA[k], &d2A[k], &omg[k], &domg[k], &d2omg_k);
+      if (d2omg != NULL) d2omg[k] = d2omg_k;
     }
   }
 
@@ -7994,6 +7981,61 @@ void eob_wav_ringdown_template_Albanesi26(double x, RingdownCoefs *c, double *ps
   psi[1] = - (phase - c->sigmai*x); /* phase, minus sign in front by convention */
 }
 
+/**
+ * Function: eob_wav_ringdown_template_derivs
+ * ------------------------------------------
+ *   Amplitude, frequency and their derivatives of eob_wav_ringdown_template, at x, in the
+ *   units of x and of the coefficients (time in M). With psi[0] = A, psi[1] = phi, omg = dphi/dx.
+ *
+ *   @param[in]  x    : time from the template start
+ *   @param[in]  c    : coefficients of the mode
+ *   @param[out] A, dA, d2A, omg, domg, d2omg : values at x
+ */
+static void eob_wav_ringdown_template_derivs_amp5(double x, RingdownCoefs *c,
+                                                  double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg)
+{
+  /* amplitude a1 tanh(z) + a4 + a5 sech(z), z = a2 x + a3, times exp(-sigmar x) */
+  const double z  = c->a2*x + c->a3;
+  const double th = tanh(z), sh = 1./cosh(z);
+  const double amp   = c->a1*th + c->a4 + c->a5*sh;
+  const double damp  = c->a2*(c->a1*SQ(sh) - c->a5*sh*th);
+  const double d2amp = SQ(c->a2)*(-2.*c->a1*SQ(sh)*th + c->a5*sh*(1. - 2.*SQ(sh)));
+  const double e = exp(-c->sigmar*x);
+  *A   = amp*e;
+  *dA  = (damp - c->sigmar*amp)*e;
+  *d2A = (d2amp - 2.*c->sigmar*damp + SQ(c->sigmar)*amp)*e;
+
+  /* phase b1 log N + sigmai x, N = 1 + b3 u + b4 u^2, u = exp(-b2 x) */
+  const double u   = exp(-c->b2*x);
+  const double N   = 1. + c->b3*u + c->b4*u*u;
+  const double N1  = -c->b2*(c->b3*u + 2.*c->b4*u*u);
+  const double N2  = SQ(c->b2)*(c->b3*u + 4.*c->b4*u*u);
+  const double N3  = -c->b2*SQ(c->b2)*(c->b3*u + 8.*c->b4*u*u);
+  const double r1 = N1/N, r2 = N2/N, r3 = N3/N;
+  *omg   = c->sigmai + c->b1*r1;
+  *domg  = c->b1*(r2 - r1*r1);
+  *d2omg = c->b1*(r3 - 3.*r2*r1 + 2.*r1*r1*r1);
+}
+
+void eob_wav_ringdown_template_derivs(double x, RingdownCoefs *c,
+                                      double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg)
+{
+  RingdownCoefs c0 = *c;
+  c0.a5 = 0.;
+  eob_wav_ringdown_template_derivs_amp5(x, &c0, A, dA, d2A, omg, domg, d2omg);
+}
+
+/**
+ * Function: eob_wav_ringdown_template_derivs_Albanesi26
+ * -----------------------------------------------------
+ *   As eob_wav_ringdown_template_derivs, for eob_wav_ringdown_template_Albanesi26.
+ */
+void eob_wav_ringdown_template_derivs_Albanesi26(double x, RingdownCoefs *c,
+                                                 double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg)
+{
+  eob_wav_ringdown_template_derivs_amp5(x, c, A, dA, d2A, omg, domg, d2omg);
+}
+
 /** 
  * Function: eob_wav_ringdown_v1
  * -----------------------------
@@ -8200,7 +8242,7 @@ int eob_wav_ringdown_v1(Dynamics *dyn, Waveform_lm *hlm)
 
       /* Calculate Deltaphi */
       t0 = t_lm[k][idx[k]] - tmrg[k]; 
-      RingdownCoefs c = {a1[k], a2[k], a3[k], a4[k], 0., b1[k], b2[k], b3[k], b4[k], sigma[0][k], sigma[1][k], 0., 0., 1., -1};
+      RingdownCoefs c = {a1[k], a2[k], a3[k], a4[k], 0., b1[k], b2[k], b3[k], b4[k], sigma[0][k], sigma[1][k], 0., 0., -1};
       eob_wav_ringdown_template(t0, &c, psi);
       Deltaphi[k] = psi[1] - hlm->phase[k][idx[k]];
       /* Compute and attach ringdown */
@@ -8258,7 +8300,7 @@ void eob_wav_ringdown_coefs_HM(RingdownCoefs *coef)
 
   for (int k = 0; k < KMAX; k++)
     coef[k] = (RingdownCoefs) {a1[k], a2[k], a3[k], a4[k], a5[k], b1[k], b2[k], b3[k], b4[k], sigmar[k], sigmai[k], 0., 0.,
-                               modesatpeak22[k] ? 1./Mbh : 1., modesatpeak22[k] ? RD->kbase[k] : -1};
+                               modesatpeak22[k] ? RD->kbase[k] : -1};
 }
 
 /**
@@ -8320,13 +8362,11 @@ void eob_wav_ringdown_coefs_point_Albanesi26(RingdownCoefs *c, double A, double 
  */
 void eob_wav_ringdown_attach(int k, Waveform_lm *hlm, int dynsize, double tmrg, double t_NQC, RingdownCoefs *c)
 {
-  const double ooMbh = 1./EOBPars->Mbhf;
   const int size = hlm->size;
   double *t = hlm->time;
 
-  /* template starts at tmrg, in units of Mbh, divided by c->fact for the template time */
-  const double tmatch = tmrg*ooMbh;
-  const double fact   = c->fact;
+  /* template starts at tmrg, template time in M */
+  const double tmatch = tmrg;
 
   /* Ringdown attached at the first sample at or after the NQC point. Shift by 1e-8 so that
      a sample equal to t_NQC up to roundoff counts as the NQC point, not as the one before */
@@ -8357,11 +8397,11 @@ void eob_wav_ringdown_attach(int k, Waveform_lm *hlm, int dynsize, double tmrg, 
   if (!mix) {
     /* match the phase at index_rng */
     double psi[2];
-    p_eob_wav_ringdown_template((t[index_rng]*ooMbh - tmatch)/fact, c, psi);
+    p_eob_wav_ringdown_template(t[index_rng] - tmatch, c, psi);
     const double Deltaphi = psi[1] - hlm->phase[k][index_rng];
 
     for (int j = index_rng; j < size; j++) {
-      p_eob_wav_ringdown_template((t[j]*ooMbh - tmatch)/fact, c, psi);
+      p_eob_wav_ringdown_template(t[j] - tmatch, c, psi);
       hlm->phase[k][j] = psi[1] - Deltaphi;
       hlm->ampli[k][j] = (nNegAmp[k] == 1) ? -psi[0] : psi[0];
     }
@@ -8413,12 +8453,12 @@ void eob_wav_ringdown_attach(int k, Waveform_lm *hlm, int dynsize, double tmrg, 
 
   /* match the phase of S_lm at j0, then mix with the base mode, already attached */
   double psi[2];
-  p_eob_wav_ringdown_template((t[j0]*ooMbh - tmatch)/fact, &cs, psi);
+  p_eob_wav_ringdown_template(t[j0] - tmatch, &cs, psi);
   const double Deltaphi = psi[1] + phiS;
 
   double complex hprev = hlm->ampli[k][j0-1]*cexp(-I*hlm->phase[k][j0-1]);
   for (int j = j0; j < size; j++) {
-    p_eob_wav_ringdown_template((t[j]*ooMbh - tmatch)/fact, &cs, psi);
+    p_eob_wav_ringdown_template(t[j] - tmatch, &cs, psi);
     const double complex Srd = psi[0]*cexp(-I*(psi[1] - Deltaphi));
     const double complex hb  = hlm->ampli[kb][j]*cexp(-I*hlm->phase[kb][j]);
     const double complex h   = cmix*hb + mu_lml*Srd;
@@ -10573,12 +10613,8 @@ void eob_wav_ringdown_coefs_bhns(RingdownCoefs *coef)
     PRFORMd("b4", b4[1]);
   }
 
-  int modesatpeak22[KMAX];
-  set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
-
   for (int k = 0; k < KMAX; k++)
-    coef[k] = (RingdownCoefs) {a1[k], a2[k], a3[k], a4[k], a5[k], b1[k], b2[k], b3[k], b4[k], sigmar[k], sigmai[k], alpha2[k], Apeak[k],
-                               modesatpeak22[k] ? 1./Mbh : 1., -1};
+    coef[k] = (RingdownCoefs) {a1[k], a2[k], a3[k], a4[k], a5[k], b1[k], b2[k], b3[k], b4[k], sigmar[k], sigmai[k], alpha2[k], Apeak[k], -1};
 }
 
 /**
