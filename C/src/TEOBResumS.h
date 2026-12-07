@@ -65,7 +65,6 @@
 #endif
 
 /** Macros */
-#define USEFLM_IS_22PN(o) ((o) == USEFLM_22PN || (o) == USEFLM_22PN_NU || (o) == USEFLM_22PN_NU_L13) /* 22PN flm: flux up to l = 10 */
 #define TEOBResumS_Info "TEOBResumS code (c) 2017-2022"
 #define TEOBResumS_Usage "COMMAND LINE USAGE:\n\
 ./TEOBResumS.x [options] or ./TEOBResumS.x -p [parfile_name]\n\n\
@@ -358,12 +357,10 @@ enum{
   USEFLM_HM_4PN22,        /**< HM amplitudes with 4PN in 22 */
   USEFLM_HM_6PN3p3,       /**< HM amplitudes with 4PN in 22, 3p3 in the other main modes, New Log Res */
   USEFLM_KERR,            /**< Kerr amplitudes */
-  USEFLM_22PN,            /**< 22PN rho_lm, flux up to l = 10 */
-  USEFLM_22PN_NU,         /**< as 22PN, with the known nu-dependence of rho_lm */
-  USEFLM_22PN_NU_L13,     /**< as 22PN_nu, plus the flux of l = 11, 12, 13 */
+  USEFLM_22PN,            /**< 22PN rho_lm with the known nu-dependence, flux up to l = 13 */
   USEFLM_NOPT             /**< number of flm amplitudes options */
 };
-static const char* const use_flm_opt[] = {"SSLO", "SSNLO", "SSNNLO", "HM", "HM4PN22", "HM6PN3p3", "Kerr", "22PN", "22PN_nu", "22PN_nu_l13"};
+static const char* const use_flm_opt[] = {"SSLO", "SSNLO", "SSNNLO", "HM", "HM4PN22", "HM6PN3p3", "Kerr", "22PN"};
 
 /** List of options for the horizon flux */
 enum{
@@ -1207,7 +1204,6 @@ void eob_wav_flm_HM(double x,double nu, double *rholm, double *flm);
 void eob_wav_flm_HM_4PN22(double x,double nu, double *rholm, double *flm);
 void eob_wav_flm_HM_6PN3p3(double x,double nu, double *rholm, double *flm);
 void eob_wav_flm_22PN(double x, double nu, double *rholm, double *flm);
-void eob_wav_flm_22PN_nu(double x, double nu, double *rholm, double *flm);
 void eob_wav_flm_Kerr(double x,double nu, double *rholm, double *flm);
 extern void (*eob_wav_flm_s)(); /* defined in TEOBResumSPars.c */
 void eob_wav_flm_s_SSNLO(double x, double nu, double X1, double X2, double chi1, double chi2, double a1, double a2, double C_Q1, double C_Q2, int usetidal, double *rholm, double *flm);

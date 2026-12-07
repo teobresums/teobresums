@@ -478,7 +478,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
     eobp->nqc                       = NQC_MANUAL;
     eobp->nqc_coefs_hlm             = NQC_HLM_COMPUTE;
     eobp->nqc_coefs_flx             = NQC_FLX_NONE;
-    eobp->use_flm                   = USEFLM_22PN_NU_L13;
+    eobp->use_flm                   = USEFLM_22PN;
     eobp->use_flm_h                 = USEFLM_H_HM;
     eobp->use_a6c_fits              = a6c_fits_NO;
     eobp->use_cN3LO_fits            = cN3LO_fits_NO;
@@ -1194,9 +1194,9 @@ int eob_set_params(int default_choice, int firstcall)
     eob_wav_ringdown = &eob_wav_ringdown_HM; 
     eob_flx_Fr       = &eob_flx_Fr_ecc_next;
   }
-  else if (USEFLM_IS_22PN(EOBPars->use_flm)) {
+  else if (EOBPars->use_flm == USEFLM_22PN) {
     eob_wav_hlmNewt  = &eob_wav_hlmNewt_HM;
-    eob_wav_flm      = (EOBPars->use_flm == USEFLM_22PN) ? &eob_wav_flm_22PN : &eob_wav_flm_22PN_nu;
+    eob_wav_flm      = &eob_wav_flm_22PN;
     eob_wav_flm_s    = &eob_wav_flm_s_HM;
     eob_wav_deltalm  = &eob_wav_deltalm_HM;
     eob_wav_ringdown = &eob_wav_ringdown_HM;

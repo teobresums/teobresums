@@ -3240,6 +3240,10 @@ void eob_wav_flm_HM_6PN3p3(double x,double nu, double *rholm, double *flm)
  *   2PN for (2,1), (3,2), (4,2), (4,4); 1PN for the others) completed with test-mass terms.
  *   Ref.: arXiv:2208.02055 (Sec. II B), arXiv:2310.13578 (Sec. II); test-mass series of
  *   R. Fujita, arXiv:1211.5535.
+ *   Plus the known nu-dependence: (2,1) at 3PN (arXiv:2210.15602), (4,1), (4,3), (5,1), (5,3),
+ *   (5,5) at 2PN, (2,2) at 4PN (arXiv:2304.11186, Eq. 6.17) in the EOB orbital frame,
+ *   rho_22|orb = rho_22|x22 + 48/5 nu x^4 (flux = F_inf + dE_Schott/dt).
+ *   Ref.: Eq. (15) of arXiv:2611.32840.
  *
  *   @param[in]  x     : frequency parameter
  *   @param[in]  nu    : symmetric mass ratio
@@ -4373,88 +4377,64 @@ void eob_wav_flm_22PN(double x, double nu, double *rholm, double *flm)
   clm[53][34] = -190835.8420153851 + 155248.761011927*logv - 37494.76176359543*logv2 + 4644.458871973679*logv3 - 303.3466543654318*logv4 + 7.946740136770437*logv5;
   clm[53][36] = -437586.5697006182 - 744578.5209195252*logv + 239955.8140059951*logv2 - 35035.50979299194*logv3 + 2997.605896497844*logv4 - 146.995260056266*logv5 + 3.150202203229408*logv6;
 
-  /** rho_lm and amplitudes */
-  for (int k = 0; k < KMAX_FLX; k++) {
-    rholm[k] = Taylorseries(v, clm[k], 44);
-    flm[k]   = gsl_pow_int(rholm[k], LINDEX[k]);
+  /** rho_lm */
+  for (int k = 0; k < KMAX_FLX; k++) rholm[k] = Taylorseries(v, clm[k], 44);
+
+  /** Known nu-dependence beyond the series above: (2,1) at 3PN, (4,1), (4,3), (5,1), (5,3), (5,5) at 2PN,
+      (2,2) at 4PN in the EOB orbital frame */
+  {
+
+    const double v2 = x;              /* v = sqrt(x), so v2 = x */
+    const double v4 = v2*v2;
+    const double v6 = v4*v2;
+    const double v8 = v4*v4;
+    const double logvh = 0.5*log(x);
+    const double oo1m2nu2 = 1./SQ(1. - 2.*nu);
+
+    /* (2,1) at 3PN */
+    rholm[0] += (-0.4679845145207943*nu +0.07159479728038401*nu2 +0.0579309811346376*nu3) * v6;
+    /* (4,1) at 2PN */
+    {
+      const double c0  = -0.3677899278751551;   /* nu = 0 value, clm above */
+      const double cnu = (c0 +1.848513055757374*nu -0.302392009032634*nu2 -4.049087907042453*nu3 +0.3748145793600339*nu4)*oo1m2nu2;
+      rholm[5] += (cnu - c0) * v4;
+    }
+    /* (4,3) at 2PN */
+    {
+      const double c0  = -0.9783218202252293;   /* nu = 0 value, clm above */
+      const double cnu = (c0 +3.151960113749886*nu +0.9401487835081586*nu2 -7.226120470438652*nu3 +1.026647594829413*nu4)*oo1m2nu2;
+      rholm[7] += (cnu - c0) * v4;
+    }
+    /* (5,1) at 2PN */
+    {
+      const double c0  = -0.1047896120973044;   /* nu = 0 value, clm above */
+      const double cnu = (c0 -0.5219395134779751*nu +2.96155161078238*nu2 -2.512741617357002*nu3 -0.9820381328073636*nu4)*oo1m2nu2;
+      rholm[9] += (cnu - c0) * v4;
+    }
+    /* (5,3) at 2PN */
+    {
+      const double c0  = -0.5788010707241477;   /* nu = 0 value, clm above */
+      const double cnu = (c0 +0.7881008734854889*nu +3.486461914154222*nu2 -5.56244951629567*nu3 +0.1274875551798629*nu4)*oo1m2nu2;
+      rholm[11] += (cnu - c0) * v4;
+    }
+    /* (5,5) at 2PN */
+    {
+      const double c0  = -1.574972762280455;   /* nu = 0 value, clm above */
+      const double cnu = (c0 +3.79337184183338*nu +3.477009486240255*nu2 -10.50629473091012*nu3 +1.713932563163332*nu4)*oo1m2nu2;
+      rholm[13] += (cnu - c0) * v4;
+    }
+    /* (2,2) at 4PN, EOB orbital frame */
+    rholm[1] += ( -1.836749025375017*nu +10.48174467376330*nu2
+                  -0.1792973174305593*nu3 +0.1368191977995206*nu4
+                  +19.99773242630385*nu*logvh ) * v8;
   }
+
+  /** amplitudes */
+  for (int k = 0; k < KMAX_FLX; k++) flm[k] = gsl_pow_int(rholm[k], LINDEX[k]);
 }
+
 
 /**
- * Function: eob_wav_flm_22PN_nu
- * -----------------------------
- *   eob_wav_flm_22PN plus the known nu-dependence of rho_lm: (2,1) at 3PN (arXiv:2210.15602),
- *   (4,1), (4,3), (5,1), (5,3), (5,5) at 2PN, (2,2) at 4PN (arXiv:2304.11186, Eq. 6.17) in the
- *   EOB orbital frame, rho_22|orb = rho_22|x22 + 48/5 nu x^4 (flux = F_inf + dE_Schott/dt).
- *   Ref.: Eq. (15) of arXiv:2611.32840.
- *
- *   @param[in]  x     : frequency parameter
- *   @param[in]  nu    : symmetric mass ratio
- *   @param[out] rholm : resummed amplitudes, KMAX_FLX entries
- *   @param[out] flm   : rholm^l, KMAX_FLX entries
- */
-void eob_wav_flm_22PN_nu(double x, double nu, double *rholm, double *flm)
-{
-  eob_wav_flm_22PN(x, nu, rholm, flm);
-
-  const double nu2 = nu*nu;
-  const double nu3 = nu*nu2;
-  const double nu4 = nu*nu3;
-
-  const double v2 = x;              /* v = sqrt(x), so v2 = x */
-  const double v4 = v2*v2;
-  const double v6 = v4*v2;
-  const double v8 = v4*v4;
-  const double logv = 0.5*log(x);   /* same convention as eob_wav_flm_22PN */
-  const double oo1m2nu2 = 1./SQ(1. - 2.*nu);
-
-  /* (2,1) at 3PN */
-  rholm[0] += (-0.4679845145207943*nu +0.07159479728038401*nu2 +0.0579309811346376*nu3) * v6;
-  /* (4,1) at 2PN */
-  {
-    const double c0  = -0.3677899278751551;   /* nu = 0 value, in eob_wav_flm_22PN */
-    const double cnu = (c0 +1.848513055757374*nu -0.302392009032634*nu2 -4.049087907042453*nu3 +0.3748145793600339*nu4)*oo1m2nu2;
-    rholm[5] += (cnu - c0) * v4;
-  }
-  /* (4,3) at 2PN */
-  {
-    const double c0  = -0.9783218202252293;   /* nu = 0 value, in eob_wav_flm_22PN */
-    const double cnu = (c0 +3.151960113749886*nu +0.9401487835081586*nu2 -7.226120470438652*nu3 +1.026647594829413*nu4)*oo1m2nu2;
-    rholm[7] += (cnu - c0) * v4;
-  }
-  /* (5,1) at 2PN */
-  {
-    const double c0  = -0.1047896120973044;   /* nu = 0 value, in eob_wav_flm_22PN */
-    const double cnu = (c0 -0.5219395134779751*nu +2.96155161078238*nu2 -2.512741617357002*nu3 -0.9820381328073636*nu4)*oo1m2nu2;
-    rholm[9] += (cnu - c0) * v4;
-  }
-  /* (5,3) at 2PN */
-  {
-    const double c0  = -0.5788010707241477;   /* nu = 0 value, in eob_wav_flm_22PN */
-    const double cnu = (c0 +0.7881008734854889*nu +3.486461914154222*nu2 -5.56244951629567*nu3 +0.1274875551798629*nu4)*oo1m2nu2;
-    rholm[11] += (cnu - c0) * v4;
-  }
-  /* (5,5) at 2PN */
-  {
-    const double c0  = -1.574972762280455;   /* nu = 0 value, in eob_wav_flm_22PN */
-    const double cnu = (c0 +3.79337184183338*nu +3.477009486240255*nu2 -10.50629473091012*nu3 +1.713932563163332*nu4)*oo1m2nu2;
-    rholm[13] += (cnu - c0) * v4;
-  }
-  /* (2,2) at 4PN, EOB orbital frame */
-  rholm[1] += ( -1.836749025375017*nu +10.48174467376330*nu2
-                -0.1792973174305593*nu3 +0.1368191977995206*nu4
-                +19.99773242630385*nu*logv ) * v8;
-
-  /* flm of the corrected modes */
-  const int kfix[7] = {0, 1, 5, 7, 9, 11, 13};
-  for (int i = 0; i < 7; i++) {
-    const int k = kfix[i];
-    flm[k] = gsl_pow_int(rholm[k], LINDEX[k]);
-  }
-}
-
-
-/** 
  * Function: eob_wav_flm_s_SSLO
  *   Resummed amplitudes for the spin case. 
  *   This function computes the residual amplitude corrections flm's as 
@@ -9386,7 +9366,7 @@ void eob_wav_hlm_circ(Dynamics *dyn, Waveform_lm_t *hlm)
     hNewt.ampli[11] = ChlmNewt_ampli[11] * p4_vphi5 * X12; /* (5,3) */
 
     if (!(EOBPars->use_flm == USEFLM_HM || EOBPars->use_flm == USEFLM_HM_4PN22 ||EOBPars->use_flm == USEFLM_HM_6PN3p3 ||
-          USEFLM_IS_22PN(EOBPars->use_flm))) {
+          EOBPars->use_flm == USEFLM_22PN)) {
       hNewt.ampli[2] = ChlmNewt_ampli[2] * vphi3; /* (3,1) */
       hNewt.ampli[4] = ChlmNewt_ampli[4] * vphi3; /* (3,3) */
       hNewt.ampli[5]  = ChlmNewt_ampli[5]  * p4_vphi5; /* (4,1) */

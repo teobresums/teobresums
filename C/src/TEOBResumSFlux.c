@@ -826,7 +826,7 @@ double eob_flx_Flux_s(double x, double Omega, double r_omega, double E, double H
   double FNewt22, sum_k=0.; 
   double rholm[KMAX_FLX], flm[KMAX_FLX], FNewtlm[KMAX_FLX], MTlm[KMAX_FLX], hlmTidal[KMAX], hlmNQC[KMAX_FLX];
   double Modhhatlm[KMAX_FLX];
-  const int kmax = USEFLM_IS_22PN(EOBPars->use_flm) ? KMAX_FLX : KMAX; /* multipoles in the flux */  
+  const int kmax = EOBPars->use_flm == USEFLM_22PN ? KMAX_FLX : KMAX; /* multipoles in the flux */  
 
   /** Newtonian flux */
   eob_flx_FlmNewt(x, nu, FNewtlm, kmax);
@@ -845,7 +845,7 @@ double eob_flx_Flux_s(double x, double Omega, double r_omega, double E, double H
     
     /* Correcting (5,5) for Higher Modes */
     if (EOBPars->use_flm == USEFLM_HM || EOBPars->use_flm == USEFLM_HM_4PN22 || EOBPars->use_flm == USEFLM_HM_6PN3p3 ||
-        USEFLM_IS_22PN(EOBPars->use_flm)){
+        EOBPars->use_flm == USEFLM_22PN){
       FNewtlm[13] = CNlm[13] * sp4x8;
     }
     
@@ -931,7 +931,7 @@ double eob_flx_Flux_s(double x, double Omega, double r_omega, double E, double H
   }
 
   /* l = 11, 12, 13, flux only */
-  if (EOBPars->use_flm == USEFLM_22PN_NU_L13) hatf += eob_flx_hatFlux_l11_13(x, E*Omega, Heff, jhat, nu);
+  if (EOBPars->use_flm == USEFLM_22PN) hatf += eob_flx_hatFlux_l11_13(x, E*Omega, Heff, jhat, nu);
 
   /* return Fphi */  
   return (-32./5. * nu * gsl_pow_int(r_omega,4) * gsl_pow_int(Omega,5) * hatf);  
@@ -989,7 +989,7 @@ void eob_flx_Flux_ecc(double x, double Omega, double r_omega, double E, double H
   double FNewt22, sum_k=0.;
   double rholm[KMAX_FLX], flm[KMAX_FLX], FNewtlm[KMAX_FLX], MTlm[KMAX_FLX], hlmTidal[KMAX], hlmNQC[KMAX_FLX];
   double Modhhatlm[KMAX_FLX], Flm[KMAX_FLX];
-  const int kmax = USEFLM_IS_22PN(EOBPars->use_flm) ? KMAX_FLX : KMAX; /* multipoles in the flux */
+  const int kmax = EOBPars->use_flm == USEFLM_22PN ? KMAX_FLX : KMAX; /* multipoles in the flux */
 
   /** Newtonian flux */
   eob_flx_FlmNewt(x, nu, FNewtlm, kmax);
@@ -1008,7 +1008,7 @@ void eob_flx_Flux_ecc(double x, double Omega, double r_omega, double E, double H
     
     /* Correcting (5,5) for Higher Modes */
     if (EOBPars->use_flm == USEFLM_HM || EOBPars->use_flm == USEFLM_HM_4PN22 || EOBPars->use_flm == USEFLM_HM_6PN3p3 ||
-        USEFLM_IS_22PN(EOBPars->use_flm)){
+        EOBPars->use_flm == USEFLM_22PN){
       FNewtlm[13] = CNlm[13] * sp4x8;
     }
     
@@ -1086,7 +1086,7 @@ void eob_flx_Flux_ecc(double x, double Omega, double r_omega, double E, double H
 
   /* l = 11, 12, 13, flux only, without non-circular factor: added here and after the re-sum below */
   double hatf_l11_13 = 0.;
-  if (EOBPars->use_flm == USEFLM_22PN_NU_L13) hatf_l11_13 = eob_flx_hatFlux_l11_13(x, E*Omega, Heff, jhat, nu);
+  if (EOBPars->use_flm == USEFLM_22PN) hatf_l11_13 = eob_flx_hatFlux_l11_13(x, E*Omega, Heff, jhat, nu);
   hatf += hatf_l11_13;
 
   /* Horizon flux */
