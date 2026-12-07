@@ -296,6 +296,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
   eobp->delta_t0_sigmoid_NQC  = 100.;
   eobp->alpha_sigmoid_Newt    = 0.15;
   eobp->alpha_sigmoid_NQC     = 0.06;
+  eobp->A22_t0_shift          = 0.;
 
   /* Peak amplitude, frequency */
   eobp->Alm_mrg_size = 0;
@@ -1439,14 +1440,14 @@ int eob_set_params(int default_choice, int firstcall)
       ringdown_model is independent of use_flm (use_flm picks the inspiral
       amplitude-PN template, not which modes are active -- that's
       use_mode_lm). The supported-mode constraint -- (2,1),(2,2),(3,2),
-      (3,3),(4,3),(4,4),(5,5), see TEOBResumSA22.c's own header comment --
-      is enforced directly inside eob_wav_ringdown_A22/
-      eob_wav_hlmNQC_find_a1a2a3_mrg_A22 themselves (they errorexit() if
+      (3,3),(4,3),(4,4),(5,5), see TEOBResumSNewRingdown.c's own header comment --
+      is enforced directly inside eob_wav_ringdown_rngv0/
+      eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0 themselves (they errorexit() if
       any hlm->kmask[k] outside that set is active), so no use_flm-based
       proxy check is needed here. */
-  if (EOBPars->ringdown_model == RINGDOWN_A22 &&
+  if (EOBPars->ringdown_model == RINGDOWN_RNGV0 &&
       EOBPars->binary != BINARY_BHNS && EOBPars->binary != BINARY_BHNS_TD) {
-    eob_wav_ringdown = &eob_wav_ringdown_A22;
+    eob_wav_ringdown = &eob_wav_ringdown_rngv0;
   }
 
   /** Set Fr fun pointer */
@@ -1551,9 +1552,9 @@ int eob_set_params(int default_choice, int firstcall)
   /** Override NQC fun pointer for the new (2,2)-only ringdown-NQC model --
       same guard (BBH only) as the eob_wav_ringdown override; independent
       of use_flm, see that override's own comment above. */
-  if (EOBPars->ringdown_model == RINGDOWN_A22 &&
+  if (EOBPars->ringdown_model == RINGDOWN_RNGV0 &&
       EOBPars->binary != BINARY_BHNS && EOBPars->binary != BINARY_BHNS_TD) {
-    eob_wav_hlmNQC_find_a1a2a3_mrg = &eob_wav_hlmNQC_find_a1a2a3_mrg_A22;
+    eob_wav_hlmNQC_find_a1a2a3_mrg = &eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0;
   }
 
   /* Set metric potentials function pointers */

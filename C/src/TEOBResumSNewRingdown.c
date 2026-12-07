@@ -1,80 +1,162 @@
 /** \file TEOBResumSNewRingdown.c
  *  \brief New multi-mode ringdown + NQC model (EOBPars->ringdown_model ==
- *  RINGDOWN_A22, user-facing option string "new_A22" -- see
+ *  RINGDOWN_RNGV0, user-facing option string "new_A22" -- see
  *  TEOBResumSPars.c's function-pointer dispatch and TEOBResumSWrap.c's
  *  "ringdown_model" option). Supports (2,1),(2,2),
  *  (3,2),(3,3),(4,3),(4,4),(5,5).
  *
- *  Everything here is anchored at ONE shared attachment point t0, located
- *  EXACTLY as in the old model's tmrg[k22] (true-(2,2)-amplitude-peak
- *  proxy): the refined (7-point local polynomial) peak of the orbital
- *  frequency Omega_orb, minus eob_nqc_timeshift(nu,chi1), minus an
- *  additional NR-calibrated "-2M" (see eob_A22_find_t0_raw). ALL modes
- *  attach at this SAME t0 -- "usual" for this kind of peak-anchored
- *  template, no per-mode dtmrg offset like the old model's HM path.
+ *  All modes attach at the SAME t0 (see eob_rngv0_find_t0_raw): the
+ *  refined peak of the orbital frequency, minus eob_nqc_timeshift(nu,
+ *  chi1), minus an NR-calibrated "-2M" -- except (2,2), which can attach
+ *  later via EOBPars->A22_t0_shift (see eob_wav_ringdown_rngv0).
  *
  *  (3,2) and (4,3) are not spherical-harmonic modes of a single QNM --
- *  the postpeak template below is intrinsically SPHEROIDAL (Kerr QNMs are
- *  eigenfunctions of the spin-weighted spheroidal, not spherical,
- *  equation), so (3,2)/(4,3) are built by attaching spheroidal S32/S43
- *  templates and MIXING them with the already-attached spherical Y22/Y33
- *  via Berti-Klein (arXiv:1408.1860) coefficients mu_{m,l,l',n=0}, same
- *  formalism as eob_ringdown/py/spheroidal.py's own
- *  spherical_from_spheroidal (l'<=l truncation) -- see A22_attach_mixed_
- *  mode(). The (2,1),(2,2),(3,3),(4,4),(5,5) modes need no mixing (l has
- *  no lower partner at fixed m, or m=l is the leading/only term).
+ *  Kerr QNMs are eigenfunctions of the spin-weighted SPHEROIDAL equation
+ *  -- so they are built by attaching spheroidal S32/S43 templates and
+ *  MIXING them with the already-attached spherical Y22/Y33 via
+ *  Berti-Klein (arXiv:1408.1860) coefficients mu_{m,l,l',n=0), matching
+ *  eob_ringdown/py/spheroidal.py's own spherical_from_spheroidal (l'<=l
+ *  truncation) -- see rngv0_attach_mixed_mode(). The other modes need no
+ *  mixing (l has no lower partner at fixed m, or m=l is the only term).
  *
- *  Only ONE ringdown_model variant of this file's (nu,spin) global-fit
- *  amplitude/phase template surfaces exists now: "new_A22" (RINGDOWN_A22).
- *  For every mode except (2,2)/(3,2) every surface is still identically
- *  zero (A22_fit_placeholder) -- those modes' postpeak template is
- *  identically zero (smoothly faded out by NQC approaching t0, then
- *  exactly 0 for t>=t0). (2,2)/(3,2) are populated below by
- *  eob_ringdown/py/generic_q/symbolic_fit.py's flat RFE-selected
- *  polynomial fits over (S_hat, nu) -- see each function's surrounding
- *  BEGIN/END marker and its own header comment for the exact command/
- *  commit that generated it, and A22_get_fit_set's own header comment
- *  for the per-mode dispatch. The Berti-Klein mixing coefficients
- *  (A22_mu) are real (18 hardcoded (m,l,l') combinations, both signs of
- *  m -- see A22_mu's own header comment), independent of the amplitude/
- *  phase fit state above. QNM complex frequencies (sigmar,sigmai) are
- *  NOT part of the (nu,spin) fits -- (2,2) keeps its own long-validated
- *  hardcoded fit (QNM_coefs' own (2,2) entry is a DIFFERENT, close but
- *  not identical fit -- swapping would be a silent regression for the
- *  one mode extensively tested so far); every other mode uses QNM_coefs
- *  (already implemented in this repo, covers exactly this same mode
- *  set).
+ *  Per-mode (nu,spin) global-fit amplitude/phase surfaces
+ *  (eob_ringdown/py/generic_q/symbolic_fit.py's flat RFE-selected
+ *  polynomial fits; each function's own BEGIN/END block gives the exact
+ *  command/commit that generated it): (2,2)/(3,2) fit over (S_hat, nu);
+ *  (2,1)/(3,3) are ODD-m modes, so their point-value quantities
+ *  (A0/dA0/d2A0) are fit over swap-odd spin/mass-ratio combinations and
+ *  fabs(...)-wrapped (must vanish at the equal-mass/equal-spin point);
+ *  (4,4) is EVEN-m, so no such vanishing/fabs requirement, fit over
+ *  (nu, chi44A) instead. QNMHybridFitCab_rngv0_lm dispatches every mode
+ *  directly by k (different argument counts/pairings per quantity, see
+ *  that function's own branches); (4,3)/(5,5) have no fit yet, so their
+ *  A0/dA0/d2A0/omg0/domg0/cA2/cA3/d1f/d2f are identically 0 (faded out
+ *  by NQC approaching t0).
  *
- *  A0/dA0/d2A0 are fit DIRECTLY (plain, not hat-normalized) -- see
- *  ComparableMassFitter.SPIN_AMP_NORM for the (1-Shat*omg0) rescale
- *  itself, still used elsewhere in this project, just not for these two
- *  modes' own global fits. QNMHybridFitCab_A22_lm below applies NO
- *  un-normalization -- A0/dA0/d2A0 are used exactly as returned.
+ *  QNM complex frequencies (sigmar,sigmai): (2,2) keeps its own
+ *  hardcoded fit (NOT QNM_coefs' (2,2) entry, a different, close but not
+ *  identical fit); every other mode uses QNM_coefs.
  *
- *  (3,2)'s phase template is 'ext_ph1_a21' (ONE free coefficient, cphf0
- *  -- the OTHER phase coefficient is FIXED analytically at alpha21, the
- *  SAME QNM_coefs overtone-minus-fundamental damping-rate difference the
- *  amplitude's own ext_tanhcosh_A1 template fixes cA2 at) -- see
- *  A22_phase_uses_ph1_a21 below for the per-mode dispatch and
- *  QNMHybridFitCab_A22_lm for where d1f/d2f get set to alpha21_k/cphf0
- *  for such a mode. (2,2) uses 'ext_ph2' (cphf_l2m2_0/cphf_l2m2_1 both
- *  free/fitted).
+ *  A0/dA0/d2A0 are fit DIRECTLY (not Shat-normalized) --
+ *  QNMHybridFitCab_rngv0_lm applies no un-normalization.
  *
- *  The nine A0_l2m2/dA0_l2m2/d2A0_l2m2/omg0_l2m2/domg0_l2m2/cAmp_l2m2_0/
- *  cAmp_l2m2_1/cphf_l2m2_0/cphf_l2m2_1 functions below (and their seven
- *  l3m2 counterparts -- no cAmp_l3m2_1 or cphf_l3m2_1) take (S_hat, nu)
- *  -- S_hat = 0.5*(a0 + X12*a12), the same combination this file's own
- *  Shat local (QNMHybridFitCab_A22_lm) already computes.
+ *  Phase template: (3,2) uses 'ext_ph1_a21' (one free coefficient
+ *  cphf0, the other fixed analytically at alpha21 -- see
+ *  QNMHybridFitCab_rngv0_lm's own k32 case); (2,2) uses 'ext_ph2'
+ *  (cphf_l2m2_0_sym and cphf_l2m2_1_sym both fitted).
+ *
+ *  The Berti-Klein mixing coefficients (rngv0_mu) are 18 hardcoded
+ *  (m,l,l') combinations (both signs of m), independent of the fits.
  */
 
 #include "TEOBResumS.h"
+
+/* === BEGIN symbolic_fit: A0_l2m1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi21A', 'delta'], degree=3, quantity=A0[(2,1)]
+   form: nu<=^2, chi21A<=^3, delta<=^3, 8 term(s) -- n_pars=8 (+ intercept=0.000e+00)
+   command: python symbolic_fit.py --quantity A0[(2,1)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi21A delta --require_vars_any delta chi21A --abs_fit --parity odd --dump_json global/gfits.json --dump_expr global/l2m1.c --selection exhaustive
+   git commit: 63a5d358f36e079d7b0bdd9e9ae2c0c864f72da5 */
+static double A0_l2m1_sym(double nu, double chi21A, double delta) {
+    double chi21A2 = chi21A*chi21A;
+    double chi21A3 = chi21A2*chi21A;
+    double delta2 = delta*delta;
+    double delta3 = delta2*delta;
+    double nu2 = nu*nu;
+    return fabs(0.081128298000464533*chi21A*nu + 0.23984637122682828*chi21A*nu2 - 0.27553996661393759*chi21A - 0.037700379182367197*chi21A2*delta - 0.0071735075284890632*chi21A3 + 1.5708076778014048*delta*nu + 0.93230757417702037*delta*nu2 + 0.42903100223245733*delta3);
+}
+/* === END symbolic_fit: A0_l2m1 === */
+
+/* === BEGIN symbolic_fit: dA0_l2m1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi21D', 'delta'], degree=3, quantity=dA0[(2,1)]
+   form: nu<=^2, chi21D<=^3, delta<=^3, 16 term(s) -- n_pars=16 (+ intercept=0.000e+00)
+   command: python symbolic_fit.py --quantity dA0[(2,1)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi21D delta --require_vars_any delta chi21D --abs_fit --selection rfecv --dump_json global/gfits.json --dump_expr global/l2m1.c
+   git commit: 63a5d358f36e079d7b0bdd9e9ae2c0c864f72da5 */
+static double dA0_l2m1_sym(double nu, double chi21D, double delta) {
+    double chi21D2 = chi21D*chi21D;
+    double chi21D3 = chi21D2*chi21D;
+    double delta2 = delta*delta;
+    double delta3 = delta2*delta;
+    double nu2 = nu*nu;
+    return fabs(-0.16967503840526166*chi21D*delta*nu + 0.04340135911332136*chi21D*delta + 19.283957778456731*chi21D*delta2 + 77.457034649661239*chi21D*nu - 0.44568471268066612*chi21D*nu2 - 19.344706262559857*chi21D + 0.00442901338318572*chi21D2*delta + 0.020358277670487496*chi21D2*nu - 0.0047493795425741182*chi21D2 + 0.00099587589202126373*chi21D3 + 71.534658070937397*delta*nu + 0.01377488873920216*delta*nu2 - 17.874643503161931*delta - 0.034623024851258746*delta2*nu + 0.015359504734108667*delta2 + 17.872779417074192*delta3);
+}
+/* === END symbolic_fit: dA0_l2m1 === */
+
+/* === BEGIN symbolic_fit: d2A0_l2m1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi21D', 'delta'], degree=3, quantity=d2A0[(2,1)]
+   form: nu<=^2, chi21D<=^3, delta<=^3, 14 term(s) -- n_pars=14 (+ intercept=0.000e+00)
+   command: python symbolic_fit.py --quantity d2A0[(2,1)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi21D delta --require_vars_any delta chi21D --selection exhaustive --dump_json global/gfits.json --dump_expr global/l2m1.c
+   git commit: 63a5d358f36e079d7b0bdd9e9ae2c0c864f72da5 */
+static double d2A0_l2m1_sym(double nu, double chi21D, double delta) {
+    double chi21D2 = chi21D*chi21D;
+    double chi21D3 = chi21D2*chi21D;
+    double delta2 = delta*delta;
+    double delta3 = delta2*delta;
+    double nu2 = nu*nu;
+    return -0.073265241889743593*chi21D*delta*nu + 0.020964614699615733*chi21D*delta - 0.030546540892551339*chi21D*delta2 - 0.15648622324295253*chi21D*nu2 + 0.0097057010867495058*chi21D + 0.0017602628227877796*chi21D2*delta + 0.010246683221829542*chi21D2*nu - 0.0028432558467324704*chi21D2 + 0.00019392983054155626*chi21D3 - 0.025452403110106769*delta*nu + 0.097212047734859003*delta*nu2 + 0.048463953086461779*delta2*nu - 0.0152810501078002*delta2 + 0.015623561253571056*delta3;
+}
+/* === END symbolic_fit: d2A0_l2m1 === */
+
+/* === BEGIN symbolic_fit: omg0_l2m1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=omg0[(2,1)]
+   form: nu<=^3, S_hat<=^3, 5 term(s) -- n_pars=5 (+ intercept=1.762e-01)
+   command: python symbolic_fit.py --quantity omg0[(2,1)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --selection exhaustive --dump_json global/gfits.json --dump_expr global/l2m1.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double omg0_l2m1_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return 0.043792686086293435*S_hat + 0.02025219227533041*S_hat2 + 0.013864471317020744*S_hat3 + 0.21040266265795965*nu + 0.259025114944825*nu3 + 0.17617957823285796;
+}
+/* === END symbolic_fit: omg0_l2m1 === */
+
+/* === BEGIN symbolic_fit: domg0_l2m1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=domg0[(2,1)]
+   form: nu<=^3, S_hat<=^3, 7 term(s) -- n_pars=7 (+ intercept=7.106e-03)
+   command: python symbolic_fit.py --quantity domg0[(2,1)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --selection exhaustive --dump_json global/gfits.json --dump_expr global/l2m1.c --exclude_flagged
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double domg0_l2m1_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -0.057017629446392652*S_hat*nu2 - 0.00138862815781973*S_hat + 0.011926056324800004*S_hat2*nu - 0.0032771103898542376*S_hat2 - 0.0029356439464366967*S_hat3 + 0.018913230191456024*nu - 0.05215227317361637*nu3 + 0.0071061830152204901;
+}
+/* === END symbolic_fit: domg0_l2m1 === */
+
+/* === BEGIN symbolic_fit: cAmp_l2m1_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cAmp[(2,1)][0]
+   form: nu<=^2, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=-1.026e+00)
+   command: python symbolic_fit.py --quantity cAmp[(2,1)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.01 --dump_json global/gfits.json --dump_expr global/l2m1.c --exclude_flagged
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double cAmp_l2m1_0_sym(double nu, double chi_eff) {
+    double chi_eff2 = chi_eff*chi_eff;
+    double chi_eff3 = chi_eff2*chi_eff;
+    double nu2 = nu*nu;
+    return 4.4738111396345266*chi_eff*nu - 14.280155938085855*chi_eff*nu2 - 0.7311170906108081*chi_eff + 5.6028173050598049*chi_eff2*nu - 0.94817149427935921*chi_eff2 + 0.38507376964400675*chi_eff3 + 10.19266222387613*nu2 - 1.0261184828269041;
+}
+/* === END symbolic_fit: cAmp_l2m1_0 === */
+
+/* === BEGIN symbolic_fit: cphf_l2m1_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cphf[(2,1)][0]
+   form: nu<=^3, chi_eff<=^3, 9 term(s) -- n_pars=9 (+ intercept=5.017e+00)
+   command: python symbolic_fit.py --quantity cphf[(2,1)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_min 2.5 --z_max 11.9 --dump_json global/gfits.json --dump_expr global/l2m1.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double cphf_l2m1_0_sym(double nu, double chi_eff) {
+    double chi_eff2 = chi_eff*chi_eff;
+    double chi_eff3 = chi_eff2*chi_eff;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -27.438005512823011*chi_eff*nu + 53.568465878805377*chi_eff*nu2 + 4.6810389003428527*chi_eff - 18.129330694134389*chi_eff2*nu + 4.7169691878430173*chi_eff2 + 0.61866063605769406*chi_eff3 - 20.562902289666663*nu + 78.34395671694196*nu2 - 95.886048125934622*nu3 + 5.0165980346202037;
+}
+/* === END symbolic_fit: cphf_l2m1_0 === */
 
 /* === BEGIN symbolic_fit: A0_l2m2 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=A0[(2,2)]
    form: nu<=^4, S_hat<=^3, 13 term(s) -- n_pars=13 (+ intercept=1.449e+00)
    command: python symbolic_fit.py --quantity A0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
-double A0_l2m2(double S_hat, double nu) {
+static double A0_l2m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -89,7 +171,7 @@ double A0_l2m2(double S_hat, double nu) {
    form: trivial constant = 0.000000e+00 (--const)
    command: python symbolic_fit.py --quantity dA0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c --const 0.
    git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
-double dA0_l2m2(double S_hat, double nu) {
+static double dA0_l2m2_sym(double S_hat, double nu) {
     return 0.0;
 }
 /* === END symbolic_fit: dA0_l2m2 === */
@@ -99,7 +181,7 @@ double dA0_l2m2(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-2.472e-03)
    command: python symbolic_fit.py --quantity d2A0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
-double d2A0_l2m2(double S_hat, double nu) {
+static double d2A0_l2m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -113,7 +195,7 @@ double d2A0_l2m2(double S_hat, double nu) {
    form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=2.727e-01)
    command: python symbolic_fit.py --quantity omg0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
-double omg0_l2m2(double S_hat, double nu) {
+static double omg0_l2m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -128,7 +210,7 @@ double omg0_l2m2(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=5.876e-03)
    command: python symbolic_fit.py --quantity domg0[(2,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 0a04a6d94937d47cd58df283ad2e263888b33c4c */
-double domg0_l2m2(double S_hat, double nu) {
+static double domg0_l2m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -142,7 +224,7 @@ double domg0_l2m2(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=8.004e-02)
    command: python symbolic_fit.py --quantity cAmp[(2,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: fc355333fa1e4fe987256a371236da461802d6ef */
-double cAmp_l2m2_0(double S_hat, double nu) {
+static double cAmp_l2m2_0_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -156,7 +238,7 @@ double cAmp_l2m2_0(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-6.570e-01)
    command: python symbolic_fit.py --quantity cAmp[(2,2)][1] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double cAmp_l2m2_1(double S_hat, double nu) {
+static double cAmp_l2m2_1_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -170,7 +252,7 @@ double cAmp_l2m2_1(double S_hat, double nu) {
    form: nu<=^4, S_hat<=^3, 13 term(s) -- n_pars=13 (+ intercept=1.546e-01)
    command: python symbolic_fit.py --quantity cphf[(2,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double cphf_l2m2_0(double S_hat, double nu) {
+static double cphf_l2m2_0_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -185,7 +267,7 @@ double cphf_l2m2_0(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 8 term(s) -- n_pars=8 (+ intercept=1.555e+00)
    command: python symbolic_fit.py --quantity cphf[(2,2)][1] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double cphf_l2m2_1(double S_hat, double nu) {
+static double cphf_l2m2_1_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -194,43 +276,41 @@ double cphf_l2m2_1(double S_hat, double nu) {
 }
 /* === END symbolic_fit: cphf_l2m2_1 === */
 
-/* The seven A0_l3m2/dA0_l3m2/d2A0_l3m2/omg0_l3m2/domg0_l3m2/
-   cAmp_l3m2_0/cphf_l3m2_0 functions below are filled in verbatim from
+/* The seven A0_l3m2_sym/dA0_l3m2_sym/d2A0_l3m2_sym/omg0_l3m2_sym/domg0_l3m2_sym/
+   cAmp_l3m2_0_sym/cphf_l3m2_0_sym functions below are filled in verbatim from
    eob_ringdown/py/generic_q/global/l3m2.c (symbolic_fit.py, flat RFE
    fits, plain A0/dA0/d2A0 -- see this file's own top-of-file docstring)
-   -- (S_hat, nu), SAME convention as the l2m2 functions above. Naming
-   matches l2m2's own (_l3m2).
+   -- (S_hat, nu), SAME convention as the l2m2 functions above.
 
-   A0_l3m2/dA0_l3m2/d2A0_l3m2/omg0_l3m2/domg0_l3m2 target the SPHERICAL
+   A0_l3m2_sym/dA0_l3m2_sym/d2A0_l3m2_sym/omg0_l3m2_sym/domg0_l3m2_sym target the SPHERICAL
    (3,2) mode (A0/dA0/d2A0/omg0/domg0 are always fit on the spherical
    wave, even for l>m) -- used by
-   A22_attach_mixed_mode_with_target as Y(3,2)'s own "natural" point-value
+   rngv0_attach_mixed_mode_with_target as Y(3,2)'s own "natural" point-value
    target for the spheroidal-spherical mixing (see that function's own
    docstring), NOT as S32's target directly.
 
-   cAmp_l3m2_0/cphf_l3m2_0 are different: genuinely SPHEROIDAL (cAmp/
+   cAmp_l3m2_0_sym/cphf_l3m2_0_sym are different: genuinely SPHEROIDAL (cAmp/
    cphf's own kind_pk='A22' fit was done on the spheroidal decomposition,
    not the spherical (3,2) mode) -- these feed S32's own template SHAPE
-   directly (QNMHybridFitCab_A22_lm), only mixed with (2,2) at the
-   VALUE/DERIVATIVE-target level, via A22_mu/A22_mix_target_at_point/
-   A22_attach_mixed_mode.
+   directly (QNMHybridFitCab_rngv0_lm), only mixed with (2,2) at the
+   VALUE/DERIVATIVE-target level, via rngv0_mu/rngv0_mix_target_at_point/
+   rngv0_attach_mixed_mode.
 
-   cAmp_l3m2_0 is fit under model_Amp='ext_tanhcosh_A1' (see
-   A22_amp_uses_tanhcosh_A1, flipped ON for k32 below): it represents c3,
-   the template's SOLE free amplitude shape coefficient, NOT c2 -- c2 is
-   fixed analytically at 0.5*alpha21 (QNMHybridFitCab_A22_lm), so there
-   is no cAmp_l3m2_1. cphf_l3m2_0 is fit under model_Ph='ext_ph1_a21'
-   (see A22_phase_uses_ph1_a21, flipped ON for k32 below): it represents
-   the template's SOLE free phase-decay coefficient -- the OTHER one is
-   fixed analytically at alpha21 (SAME QNM_coefs value cA2 above is
-   fixed at, halved), so there is no cphf_l3m2_1 either. */
+   cAmp_l3m2_0_sym is fit under model_Amp='ext_tanhcosh_A1' (see
+   QNMHybridFitCab_rngv0_lm's own k32 case): it represents c3, the
+   template's SOLE free amplitude shape coefficient, NOT c2 -- c2 is
+   fixed analytically at 0.5*alpha21, so there is no cAmp_l3m2_1.
+   cphf_l3m2_0_sym is fit under model_Ph='ext_ph1_a21', same pattern:
+   it represents the template's SOLE free phase-decay coefficient --
+   the OTHER one is fixed analytically at alpha21 (SAME QNM_coefs value
+   cA2 above is fixed at, halved), so there is no cphf_l3m2_1 either. */
 
 /* === BEGIN symbolic_fit: A0_l3m2 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=A0[(3,2)]
    form: nu<=^4, S_hat<=^3, 13 term(s) -- n_pars=13 (+ intercept=1.622e-01)
    command: python symbolic_fit.py --quantity A0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double A0_l3m2(double S_hat, double nu) {
+static double A0_l3m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -245,7 +325,7 @@ double A0_l3m2(double S_hat, double nu) {
    form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=5.074e-03)
    command: python symbolic_fit.py --quantity dA0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double dA0_l3m2(double S_hat, double nu) {
+static double dA0_l3m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -260,7 +340,7 @@ double dA0_l3m2(double S_hat, double nu) {
    form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=1.506e-04)
    command: python symbolic_fit.py --quantity d2A0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double d2A0_l3m2(double S_hat, double nu) {
+static double d2A0_l3m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -275,7 +355,7 @@ double d2A0_l3m2(double S_hat, double nu) {
    form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=3.266e-01)
    command: python symbolic_fit.py --quantity omg0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 4 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double omg0_l3m2(double S_hat, double nu) {
+static double omg0_l3m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -290,7 +370,7 @@ double omg0_l3m2(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=1.212e-02)
    command: python symbolic_fit.py --quantity domg0[(3,2)] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double domg0_l3m2(double S_hat, double nu) {
+static double domg0_l3m2_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -304,7 +384,7 @@ double domg0_l3m2(double S_hat, double nu) {
    form: nu<=^3, S_hat<=^3, 7 term(s) -- n_pars=7 (+ intercept=-1.034e+00)
    command: python symbolic_fit.py --quantity cAmp[(3,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
-double cAmp_l3m2_0(double S_hat, double nu) {
+static double cAmp_l3m2_0_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -316,11 +396,11 @@ double cAmp_l3m2_0(double S_hat, double nu) {
 /* === BEGIN symbolic_fit: cphf_l3m2_0 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cphf[(3,2)][0]
    (fit under model_Ph='ext_ph1_a21' -- SOLE free phase-decay coefficient,
-   see A22_phase_uses_ph1_a21/QNMHybridFitCab_A22_lm)
+   see QNMHybridFitCab_rngv0_lm's own k32 case)
    form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=4.370e+00)
    command: python symbolic_fit.py --quantity cphf[(3,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
    git commit: a2f7fb15699f65b2f4e2cc92e6ed11fe6d781ee7 */
-double cphf_l3m2_0(double S_hat, double nu) {
+static double cphf_l3m2_0_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
@@ -329,127 +409,214 @@ double cphf_l3m2_0(double S_hat, double nu) {
 }
 /* === END symbolic_fit: cphf_l3m2_0 === */
 
-
-/* ============================================================
- * Placeholder (nu,spin) global-fit surface -- returns 0 for every
- * mode that doesn't have real fits yet (everything except (2,2),(3,2)).
- * ============================================================ */
-static double A22_fit_placeholder(double x, double y) { return 0.0; }
-
-typedef double (*A22_fit2d_t)(double, double);
-
-typedef struct {
-  A22_fit2d_t A0, dA0, d2A0, omg0, domg0, cAmp0, cAmp1, cphf0, cphf1;
-} A22_fit_set_t;
-
-/**
- * Function: A22_get_fit_set
- * --------------------------
- *   Per-mode (nu,spin) global-fit surface lookup: routes (2,2)/(3,2) to
- *   their own named functions above (A0_l2m2 etc.), everything else to
- *   A22_fit_placeholder (identically 0). A0/dA0/d2A0 are PLAIN (not hat-
- *   normalized) and used exactly as returned by QNMHybridFitCab_A22_lm.
- *   For (3,2), cphf1 is wired to A22_fit_placeholder (unused -- see
- *   A22_phase_uses_ph1_a21).
- */
-/**
- * Function: A22_amp_uses_tanhcosh_A1
- * ------------------------------------
- *   Modes using waveform_fit.py's 'ext_tanhcosh_A1' amplitude template
- *   (ONE free shape coefficient, c3 -- c2 is NOT fit at all, it is FIXED
- *   analytically at 0.5*alpha21 = 0.5*(alpha2-alpha1), the difference of
- *   inverse damping times between the n=1 overtone and the fundamental
- *   mode QNM_coefs already computes -- the SAME c2A the ORIGINAL,
- *   production ringdown model uses, see TEOBResumSFits.c) instead of the
- *   default 'ext_tanhcosh_A2' (two free shape coefficients, c2 AND c3,
- *   both read from this mode's own (nu,spin) global-fit surface).
- *
- *   Returns 0 (A2, the default) for every mode except the ones flipped
- *   on below. Only flip a mode's k index on ONCE its OWN cAmp0 fit
- *   surface has been regenerated (symbolic_fit.py, from a Python
- *   primary-fit batch run under model_Amp='ext_tanhcosh_A1') to
- *   represent c3 ALONE -- NOT before: with a mode's fit surface still
- *   under ext_tanhcosh_A2 (cAmp0=c2, cAmp1=c3), flipping it on here
- *   would silently misinterpret a fitted c2 surface as a fixed-formula
- *   c3 input -- wrong physics, not just a placeholder-0. cAmp1 goes
- *   unused for a mode flipped on here (A22_get_fit_set wires it to
- *   A22_fit_placeholder -- see QNMHybridFitCab_A22_lm, which never
- *   reads fs.cAmp1 for a mode this function returns true for).
- */
-static int A22_amp_uses_tanhcosh_A1(int k)
-{
-  const int k32 = 3;
-  return k == k32;   /* (3,2): cAmp_l3m2_0 refit under ext_tanhcosh_A1 --
-                         see global/l3m2.c */
+/* === BEGIN symbolic_fit: A0_l3m3 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chiSdeltaA', 'delta'], degree=3, quantity=A0[(3,3)]
+   form: nu<=^2, chiSdeltaA<=^2, delta<=^3, 8 term(s) -- n_pars=8 (+ intercept=0.000e+00)
+   command: python symbolic_fit.py --quantity A0[(3,3)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chiSdeltaA delta --require_vars_any delta chiSdeltaA --abs_fit --parity odd --dump_json global/gfits.json --dump_expr global/l3m3.c
+   git commit: 63a5d358f36e079d7b0bdd9e9ae2c0c864f72da5 */
+static double A0_l3m3_sym(double nu, double chiSdeltaA, double delta) {
+    double chiSdeltaA2 = chiSdeltaA*chiSdeltaA;
+    double delta2 = delta*delta;
+    double delta3 = delta2*delta;
+    double nu2 = nu*nu;
+    return fabs(0.10019142949074661*chiSdeltaA*delta2 - 0.077360744443806861*chiSdeltaA*nu + 1.0716320099956012*chiSdeltaA*nu2 + 0.024674704568193397*chiSdeltaA2*delta + 0.12642912240972282*delta*nu + 1.9774856523097617*delta*nu2 + 0.53282129572856607*delta + 0.027104806089668997*delta3);
 }
+/* === END symbolic_fit: A0_l3m3 === */
+
+/* === BEGIN symbolic_fit: dA0_l3m3 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chiSdeltaA', 'delta'], degree=3, quantity=dA0[(3,3)]
+   form: nu<=^2, chiSdeltaA<=^2, delta<=^3, 9 term(s) -- n_pars=9 (+ intercept=0.000e+00)
+   command: python symbolic_fit.py --quantity dA0[(3,3)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chiSdeltaA delta --require_vars_any delta chiSdeltaA --abs_fit --parity odd --dump_json global/gfits.json --dump_expr global/l3m3.c --exclude_flag
+   git commit: 63a5d358f36e079d7b0bdd9e9ae2c0c864f72da5 */
+static double dA0_l3m3_sym(double nu, double chiSdeltaA, double delta) {
+    double chiSdeltaA2 = chiSdeltaA*chiSdeltaA;
+    double delta2 = delta*delta;
+    double delta3 = delta2*delta;
+    double nu2 = nu*nu;
+    return fabs(-0.0022570918391428417*chiSdeltaA*delta2 + 0.00094830404182457795*chiSdeltaA*nu - 0.011606183243664999*chiSdeltaA*nu2 + 0.0015361243281552988*chiSdeltaA - 0.00078103693363285216*chiSdeltaA2*delta + 0.0018854883442828217*delta*nu + 0.065115416106430651*delta*nu2 + 0.0060660776888599773*delta - 0.0014758756882713578*delta3);
+}
+/* === END symbolic_fit: dA0_l3m3 === */
+
+/* === BEGIN symbolic_fit: d2A0_l3m3 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chiSdeltaA', 'delta'], degree=3, quantity=d2A0[(3,3)]
+   form: nu<=^2, chiSdeltaA<=^3, delta<=^3, 15 term(s) -- n_pars=15 (+ intercept=0.000e+00)
+   command: python symbolic_fit.py --quantity d2A0[(3,3)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chiSdeltaA delta --require_vars_any delta chiSdeltaA --dump_json global/gfits.json --dump_expr global/l3m3.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double d2A0_l3m3_sym(double nu, double chiSdeltaA, double delta) {
+    double chiSdeltaA2 = chiSdeltaA*chiSdeltaA;
+    double chiSdeltaA3 = chiSdeltaA2*chiSdeltaA;
+    double delta2 = delta*delta;
+    double delta3 = delta2*delta;
+    double nu2 = nu*nu;
+    return 0.070713429985701862*chiSdeltaA*delta*nu - 0.01981719250322472*chiSdeltaA*delta + 0.025996521349099241*chiSdeltaA*delta2 - 0.0078311370101940714*chiSdeltaA*nu + 0.11676127101988835*chiSdeltaA*nu2 - 0.0053280266916916124*chiSdeltaA + 0.00041968649827892767*chiSdeltaA2*delta - 0.00059267446027737325*chiSdeltaA2*nu - 0.00028518427744671064*chiSdeltaA3 - 0.0068494983201033005*delta*nu + 0.0948570443800313*delta*nu2 - 0.0048125554677834149*delta + 0.055509230947772242*delta2*nu - 0.018619374971863618*delta2 + 0.022585437812640732*delta3;
+}
+/* === END symbolic_fit: d2A0_l3m3 === */
+
+/* === BEGIN symbolic_fit: omg0_l3m3 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=omg0[(3,3)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=4.194e-01)
+   command: python symbolic_fit.py --quantity omg0[(3,3)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --dump_json global/gfits.json --dump_expr global/l3m3.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double omg0_l3m3_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return 0.28100780699747974*S_hat*nu + 0.31826173383759454*S_hat*nu2 + 0.13268234886987718*S_hat + 0.21786410666064165*S_hat2*nu + 0.091067291312612972*S_hat2 + 0.087004892366645242*S_hat3 + 0.28772666813959208*nu + 1.8591707896518077*nu2 - 3.3404988953993495*nu3 + 0.4194447814274806;
+}
+/* === END symbolic_fit: omg0_l3m3 === */
+
+/* === BEGIN symbolic_fit: domg0_l3m3 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=domg0[(3,3)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=9.709e-03)
+   command: python symbolic_fit.py --quantity domg0[(3,3)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --dump_json global/gfits.json --dump_expr global/l3m3.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double domg0_l3m3_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return 0.043978292647914911*S_hat*nu - 0.15484515733246582*S_hat*nu2 - 0.0013934457765148922*S_hat - 0.0039874465281564278*S_hat2*nu - 0.0017526861503588443*S_hat2 - 0.0036568382230664611*S_hat3 + 0.02466592499460879*nu + 0.10005805979542916*nu2 - 0.24774955794793116*nu3 + 0.0097092410725968699;
+}
+/* === END symbolic_fit: domg0_l3m3 === */
+
+/* === BEGIN symbolic_fit: cAmp_l3m3_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cAmp[(3,3)][0]
+   form: nu<=^2, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=-9.353e-01)
+   command: python symbolic_fit.py --quantity cAmp[(3,3)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.01 --dump_json global/gfits.json --dump_expr global/l3m3.c --exclude_flagged
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double cAmp_l3m3_0_sym(double nu, double chi_eff) {
+    double chi_eff2 = chi_eff*chi_eff;
+    double chi_eff3 = chi_eff2*chi_eff;
+    double nu2 = nu*nu;
+    return 4.2669000921827687*chi_eff*nu - 1.8729326968322655*chi_eff + 2.7281721671060501*chi_eff2*nu - 0.46813981558013706*chi_eff2 + 0.7592508926264282*chi_eff3 + 2.4463788701437124*nu - 10.226900619682981*nu2 - 0.93530012149583508;
+}
+/* === END symbolic_fit: cAmp_l3m3_0 === */
+
+/* === BEGIN symbolic_fit: cphf_l3m3_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cphf[(3,3)][0]
+   form: nu<=^3, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=3.036e+00)
+   command: python symbolic_fit.py --quantity cphf[(3,3)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_min 1.5 --z_max 6 --dump_json global/gfits.json --dump_expr global/l3m3.c --filter_out "nu>0.24 && z>3.7"
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double cphf_l3m3_0_sym(double nu, double chi_eff) {
+    double chi_eff2 = chi_eff*chi_eff;
+    double chi_eff3 = chi_eff2*chi_eff;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -19.81605144599536*chi_eff*nu2 + 1.8391746692248969*chi_eff - 10.527483823516659*chi_eff2*nu + 2.782776383432489*chi_eff2 + 0.25841599053731368*chi_eff3 - 7.3485379922794252*nu + 78.59943036830532*nu3 + 3.0361046769903912;
+}
+/* === END symbolic_fit: cphf_l3m3_0 === */
+
+/* === BEGIN symbolic_fit: A0_l4m4 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi44A'], degree=3, quantity=A0[(4,4)]
+   form: nu<=^3, chi44A<=^2, 8 term(s) -- n_pars=8 (+ intercept=2.626e-01)
+   command: python symbolic_fit.py --quantity A0[(4,4)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi44A --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double A0_l4m4_sym(double nu, double chi44A) {
+    double chi44A2 = chi44A*chi44A;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -0.24974034365373982*chi44A*nu + 0.39632513182015078*chi44A*nu2 + 0.062207688296925037*chi44A - 0.10565886074431992*chi44A2*nu + 0.032379519365112491*chi44A2 - 0.6283656019806626*nu - 1.6597122597445315*nu2 + 5.2457492288217518*nu3 + 0.26261556955152909;
+}
+/* === END symbolic_fit: A0_l4m4 === */
+
+/* === BEGIN symbolic_fit: dA0_l4m4 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi44A'], degree=3, quantity=dA0[(4,4)]
+   form: nu<=^3, chi44A<=^3, 9 term(s) -- n_pars=9 (+ intercept=3.992e-03)
+   command: python symbolic_fit.py --quantity dA0[(4,4)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi44A --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double dA0_l4m4_sym(double nu, double chi44A) {
+    double chi44A2 = chi44A*chi44A;
+    double chi44A3 = chi44A2*chi44A;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -0.0005431996413584728*chi44A*nu + 0.024192456914319323*chi44A*nu2 - 0.00018226364744450133*chi44A + 0.012154012241047434*chi44A2*nu - 0.0016318370356949799*chi44A2 - 0.0006235958201447349*chi44A3 + 0.011312478946891783*nu - 0.32346197683459238*nu2 + 0.92761308525414132*nu3 + 0.0039915294356153465;
+}
+/* === END symbolic_fit: dA0_l4m4 === */
+
+/* === BEGIN symbolic_fit: d2A0_l4m4 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=d2A0[(4,4)]
+   form: nu<=^3, S_hat<=^2, 8 term(s) -- n_pars=8 (+ intercept=-3.677e-04)
+   command: python symbolic_fit.py --quantity d2A0[(4,4)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --dump_json global/gfits.json --dump_expr global/l4m4.c --exclude_flagged
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double d2A0_l4m4_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -0.00062527748817422818*S_hat*nu + 0.0023024434237113611*S_hat*nu2 + 0.00038474016152807667*S_hat - 0.0007509743633003108*S_hat2*nu + 0.00028441137583087758*S_hat2 + 0.0014199485658448134*nu - 0.027074591972534753*nu2 + 0.09262898321220818*nu3 - 0.00036771280130648424;
+}
+/* === END symbolic_fit: d2A0_l4m4 === */
+
+/* === BEGIN symbolic_fit: omg0_l4m4 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=omg0[(4,4)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=5.618e-01)
+   command: python symbolic_fit.py --quantity omg0[(4,4)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double omg0_l4m4_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return 0.34317095800988706*S_hat*nu + 0.69959114500319886*S_hat*nu2 + 0.18305788816137517*S_hat + 0.45695248682538908*S_hat2*nu + 0.10607106671813557*S_hat2 + 0.11524618725425383*S_hat3 + 0.37584166630973975*nu + 2.8339027900714338*nu2 - 8.3332115540797727*nu3 + 0.56184451318977002;
+}
+/* === END symbolic_fit: omg0_l4m4 === */
+
+/* === BEGIN symbolic_fit: domg0_l4m4 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=domg0[(4,4)]
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=1.332e-02)
+   command: python symbolic_fit.py --quantity domg0[(4,4)] --json primary/sxs_A22_v2_7modes.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double domg0_l4m4_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return 0.041379045859718931*S_hat*nu - 0.11085384238315861*S_hat*nu2 - 0.0011317527683337688*S_hat + 0.015645184166220641*S_hat2*nu - 0.0047830627836451959*S_hat2 - 0.0041689450847381179*S_hat3 + 0.032391546712199792*nu + 0.19217058417649502*nu2 - 0.73481664369053545*nu3 + 0.013322663723426564;
+}
+/* === END symbolic_fit: domg0_l4m4 === */
+
+/* === BEGIN symbolic_fit: cAmp_l4m4_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cAmp[(4,4)][0]
+   form: nu<=^2, chi_eff<=^3, 8 term(s) -- n_pars=8 (+ intercept=-1.095e+00)
+   command: python symbolic_fit.py --quantity cAmp[(4,4)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.7 --dump_json global/gfits.json --dump_expr global/l4m4.c --exclude_flagged
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double cAmp_l4m4_0_sym(double nu, double chi_eff) {
+    double chi_eff2 = chi_eff*chi_eff;
+    double chi_eff3 = chi_eff2*chi_eff;
+    double nu2 = nu*nu;
+    return 7.7438146550185749*chi_eff*nu - 16.484393711524095*chi_eff*nu2 - 0.86004896050864499*chi_eff + 3.9675792248565527*chi_eff2*nu - 0.96070955650045831*chi_eff2 - 0.24671757865303082*chi_eff3 + 3.9206133380852344*nu - 18.249504748562334*nu2 - 1.0954551595397009;
+}
+/* === END symbolic_fit: cAmp_l4m4_0 === */
+
+/* === BEGIN symbolic_fit: cphf_l4m4_0 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cphf[(4,4)][0]
+   form: nu<=^3, chi_eff<=^2, 6 term(s) -- n_pars=6 (+ intercept=3.130e+00)
+   command: python symbolic_fit.py --quantity cphf[(4,4)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_min 1.5 --z_max 11.9 --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+static double cphf_l4m4_0_sym(double nu, double chi_eff) {
+    double chi_eff2 = chi_eff*chi_eff;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -13.028293761914369*chi_eff*nu + 3.0878400767202701*chi_eff - 20.90463371920924*chi_eff2*nu + 4.2825407376106979*chi_eff2 - 192.72140398490055*nu2 + 919.90044033042204*nu3 + 3.1302213595614519;
+}
+/* === END symbolic_fit: cphf_l4m4_0 === */
+
 
 /**
- * Function: A22_phase_uses_ph1_a21
- * ------------------------------------
- *   Modes using waveform_fit.py's 'ext_ph1_a21' phase template (ONE free
- *   decay coefficient, cphf0 -- the OTHER one is NOT fit at all, it is
- *   FIXED analytically at alpha21, the SAME QNM_coefs overtone-minus-
- *   fundamental damping-rate difference A22_amp_uses_tanhcosh_A1's own
- *   cA2 is fixed at (there: 0.5*alpha21; here: alpha21 itself, see
- *   QNMHybridFitCab_A22_lm)) instead of the default 'ext_ph2' (two free
- *   coefficients, cphf0 AND cphf1, both read from this mode's own
- *   (nu,spin) global-fit surface). Exact counterpart of
- *   A22_amp_uses_tanhcosh_A1 -- same "only flip on once cphf0 has been
- *   regenerated under the new model" caution applies, same reasoning.
- *
- *   Returns 0 (ext_ph2, the default) for every mode except the ones
- *   flipped on below. cphf1 goes unused for a mode flipped on here
- *   (A22_get_fit_set wires it to A22_fit_placeholder).
- */
-static int A22_phase_uses_ph1_a21(int k)
-{
-  const int k32 = 3;
-  return k == k32;   /* (3,2): cphf_l3m2_0 refit under ext_ph1_a21 --
-                         see global/l3m2.c */
-}
-
-static void A22_get_fit_set(int k, A22_fit_set_t *fs)
-{
-  const int k22 = 1;
-  const int k32 = 3;
-  if (k == k22) {
-    fs->A0    = A0_l2m2;      fs->dA0    = dA0_l2m2;      fs->d2A0   = d2A0_l2m2;
-    fs->omg0  = omg0_l2m2;    fs->domg0  = domg0_l2m2;
-    fs->cAmp0 = cAmp_l2m2_0;  fs->cAmp1  = cAmp_l2m2_1;
-    fs->cphf0 = cphf_l2m2_0;  fs->cphf1  = cphf_l2m2_1;
-  } else if (k == k32) {
-    fs->A0    = A0_l3m2;      fs->dA0    = dA0_l3m2;      fs->d2A0   = d2A0_l3m2;
-    fs->omg0  = omg0_l3m2;    fs->domg0  = domg0_l3m2;
-    /* cAmp0 = c3 (ext_tanhcosh_A1 -- A22_amp_uses_tanhcosh_A1(k32)==1
-       below); cAmp1 is unused for this mode (QNMHybridFitCab_A22_lm
-       never reads fs.cAmp1 when A22_amp_uses_tanhcosh_A1 is true) --
-       wired to the placeholder rather than left dangling. Same for
-       cphf1 (ext_ph1_a21 -- A22_phase_uses_ph1_a21(k32)==1 below). */
-    fs->cAmp0 = cAmp_l3m2_0;  fs->cAmp1  = A22_fit_placeholder;
-    fs->cphf0 = cphf_l3m2_0;  fs->cphf1  = A22_fit_placeholder;
-  } else {
-    fs->A0    = fs->dA0    = fs->d2A0   = A22_fit_placeholder;
-    fs->omg0  = fs->domg0  = A22_fit_placeholder;
-    fs->cAmp0 = fs->cAmp1  = A22_fit_placeholder;
-    fs->cphf0 = fs->cphf1  = A22_fit_placeholder;
-  }
-}
-
-/**
- * Function: A22_mu
+ * Function: rngv0_mu
  * -----------------
  *   Spheroidal-spherical mixing coefficient mu_{m,l,l',n=0}(af), Berti-
  *   Klein fits (arXiv:1408.1860). Hardcoded here for exactly the 18
  *   (m,l,l') combinations this file needs -- the diagonal ones (2,2),
- *   (3,3),(4,4),(5,5) (needed for eob_wav_ringdown_A22's base-mode
+ *   (3,3),(4,4),(5,5) (needed for eob_wav_ringdown_rngv0's base-mode
  *   normalization) plus (2,1),(3,2),(3,3->2),(4,3),(4,4->3) i.e. every
  *   mu that appears in the (3,2)-from-(2,2) and (4,3)-from-(3,3) mixing
  *   formulas -- TIMES TWO, for BOTH signs of m (mm below can be
  *   NEGATIVE, for af<0): the fit table has GENUINELY SEPARATE rows for
- *   +m and -m (not related by any simple sign flip -- verified directly,
- *   e.g. (m,l,lp)=(1,2,2) vs (-1,2,2) have completely different p1..p4
- *   coefficients), so an af<0 remnant needs its OWN, independently-
- *   hardcoded -m row, not a derived one. Values taken verbatim from
+ *   +m and -m, not related by any simple sign flip (e.g. (m,l,lp)=
+ *   (1,2,2) vs (-1,2,2) have completely different p1..p4 coefficients),
+ *   so an af<0 remnant needs its OWN, independently-hardcoded -m row,
+ *   not a derived one. Values taken verbatim from
  *   ~/repos/kerrorbits/kerrorbits/modemix_spheroidal_fits.txt (n'=0
  *   rows only), same fit form/sign convention documented in that repo's
  *   modemix_spheroidal_readme.txt and independently confirmed identical
@@ -466,7 +633,7 @@ static void A22_get_fit_set(int k, A22_fit_set_t *fs)
  *     mu      = (re + i*im) * (-1)^(l+lp)         [applied AGAIN if af<0]
  *     mu      = conj(mu)                          [the value actually used]
  */
-static void A22_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im)
+static void rngv0_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im)
 {
   int mm = m;
   double spin = af;
@@ -492,7 +659,7 @@ static void A22_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im
   else if (mm==-4 && l==4 && lp==4) { p1r=-1.84411e-01;p2r=2.14629e+00;p3r= 1.79545e-01;p4r=2.15630e+00;p1i=-7.45925e-02;p2i=1.01474e+00;p3i= 1.84831e-04;p4i=3.40093e+01; }
   else if (mm==-5 && l==5 && lp==5) { p1r=-1.77413e-01;p2r=2.13982e+00;p3r= 1.72488e-01;p4r=2.14990e+00;p1i=-7.73863e-02;p2i=1.01807e+00;p3i= 1.67690e-04;p4i=7.54301e+00; }
   else {
-    errorexit("A22_mu: no Berti-Klein mixing fit hardcoded for this (m,l,l') -- "
+    errorexit("rngv0_mu: no Berti-Klein mixing fit hardcoded for this (m,l,l') -- "
              "only the combinations needed for (2,1),(2,2),(3,2),(3,3),(4,3),"
              "(4,4),(5,5) are available.\n");
     p1r=p2r=p3r=p4r=p1i=p2i=p3i=p4i=0.0; /* unreached, silences -Wmaybe-uninitialized */
@@ -512,42 +679,39 @@ static void A22_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im
 }
 
 /**
- *  Function: QNMHybridFitCab_A22_lm
+ *  Function: QNMHybridFitCab_rngv0_lm
  *  ----------------------------------
  *  Postpeak-template coefficients + NQC target point for mode k
  *  (KMAX index), new ringdown-NQC model. Generalizes the original
- *  (2,2)-only QNMHybridFitCab_A22 to any of the modes this file
- *  supports (see eob_wav_ringdown_A22's own mode-support guard).
+ *  (2,2)-only QNMHybridFitCab_rngv0 to any of the modes this file
+ *  supports (see eob_wav_ringdown_rngv0's own mode-support guard).
  *
  *  QNM complex frequency (sigmar,sigmai = alpha1,omega1): Kerr
  *  perturbation theory, not something the (nu,spin) global-fit surfaces
- *  replace. (2,2) keeps its own long-validated hardcoded fit (UNCHANGED
- *  from QNMHybridFitCab's spinning branch) -- QNM_coefs()'s own (2,2)
- *  entry is a DIFFERENT, close-but-not-identical fit for the same
- *  physical quantity (verified: differs at the 1e-4-1e-3 level across
- *  spin), and this session's whole validation history (dephasing checks,
- *  SXS comparisons, the eob_wav_ringdown_HM bugfix cross-check, etc.)
- *  used THIS exact formula, so switching would be a silent regression
- *  for the one mode that's actually been tested. Every other mode uses
- *  QNM_coefs (already implemented in this repo, TEOBResumSFits.c,
- *  covers exactly this mode set).
+ *  replace. (2,2) keeps its own hardcoded fit (from QNMHybridFitCab's
+ *  spinning branch) -- QNM_coefs()'s own (2,2) entry is a different,
+ *  close-but-not-identical fit for the same physical quantity (differs
+ *  at the 1e-4-1e-3 level across spin); every other mode uses QNM_coefs
+ *  (TEOBResumSFits.c, covers exactly this mode set).
  *
- *  A0/dA0/d2A0/omg0/domg0 come from this mode's own global-fit surface
- *  (A22_get_fit_set -- real for (2,2)/(3,2), placeholder-0 otherwise),
- *  evaluated at THIS binary's own (a0, 1-X12). These are PLAIN (not
- *  hat-normalized) and used exactly as returned, with NO un-normalization
+ *  A0/dA0/d2A0/omg0/domg0 come from this mode's own global-fit surface,
+ *  evaluated at THIS binary's own physical point -- each mode (k21/k22/
+ *  k32/k33/k44 below) reads its own fit functions directly, with its own
+ *  feature set per quantity (see this file's own top-of-file docstring);
+ *  (4,3)/(5,5) have none yet, so these are all 0. Already PLAIN (not
+ *  hat-normalized), used exactly as returned, with NO un-normalization
  *  step below.
  *
  *  Amplitude coefficients (ca1..ca5) implement waveform_fit.py's
  *  'ext_tanhcosh_A2' template exactly:
  *    y(x) = ca1*tanh(ca2 x+ca3) + ca4 + ca5/cosh(ca2 x+ca3)
  *  matching A0, dA0, d2A0 at x=0 by construction (ca2,ca3 are the two
- *  free/fitted shape coefficients) -- UNLESS A22_amp_uses_tanhcosh_A1(k)
- *  (currently just (3,2)), in which case cA2 is instead fixed
- *  analytically at 0.5*alpha21_k and cA3 is the mode's sole fitted shape
- *  coefficient ('ext_tanhcosh_A1'); the algebra is identical either way,
- *  only which of cA2/cA3 is "the fit" differs. Guarded against cA2==0
- *  (the placeholder value): the algebra below divides by SQ(cA2), which a
+ *  free/fitted shape coefficients) -- UNLESS the mode is (2,1)/(3,2)/
+ *  (3,3)/(4,4), in which case cA2 is instead fixed analytically at
+ *  0.5*alpha21_k and cA3 is the mode's sole fitted shape coefficient
+ *  ('ext_tanhcosh_A1'); the algebra is identical either way, only which
+ *  of cA2/cA3 is "the fit" differs. Guarded against cA2==0 (the
+ *  placeholder value): the algebra below divides by SQ(cA2), which a
  *  genuine fit (or the fixed 0.5*alpha21_k) is never exactly 0 at, but
  *  the placeholder always is.
  *
@@ -560,22 +724,21 @@ static void A22_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im
  *  while sigmai/omega1 are in REMNANT-mass (Mbh) units, the QNM-table's
  *  own natural normalization -- see compare_global_fit.py's
  *  build_global_overrides for the identical relation, verified there to
- *  machine precision). For the default 'ext_ph2' template, d1f/d2f are
- *  BOTH free/fitted (cphf0/cphf1). For A22_phase_uses_ph1_a21(k) modes
- *  (currently just (3,2), 'ext_ph1_a21'), only ONE coefficient is
- *  fitted (cphf0) and the other is fixed analytically at alpha21_k (the
- *  SAME QNM_coefs value cA2 above is fixed at, halved) -- the caller
- *  passes d1f=alpha21_k, d2f=cphf0 in that case, which reproduces
- *  ext_ph1_a21's formula exactly through this same algebra (verified
- *  algebraically term-by-term, not just numerically). Guarded against
- *  d1f==0 or d2f==0 (placeholder) for the same reason as cA2 above.
+ *  machine precision). For (2,2), d1f/d2f are BOTH free/fitted
+ *  (cphf0/cphf1, 'ext_ph2'). For (2,1)/(3,2)/(3,3)/(4,4) ('ext_ph1_a21'),
+ *  only ONE coefficient is fitted (cphf0) and the other is fixed
+ *  analytically at alpha21_k (the SAME QNM_coefs value cA2 above is
+ *  fixed at, halved) -- the caller passes d1f=alpha21_k, d2f=cphf0 in
+ *  that case, which reproduces ext_ph1_a21's formula exactly through
+ *  this same algebra. Guarded against d1f==0 or d2f==0 (placeholder)
+ *  for the same reason as cA2 above.
  *
  *  With every placeholder coefficient 0, both guards trigger and
- *  ca1=ca4=ca5=ca2=ca3=cb1=cb2=cb3=0 -- eob_wav_ringdown_template_A22
+ *  ca1=ca4=ca5=ca2=ca3=cb1=cb2=cb3=0 -- eob_wav_ringdown_template_rngv0
  *  then returns amp=0 identically (phase is finite but irrelevant,
  *  multiplied by 0 amplitude everywhere it's used).
  *
- *   @param[in] k : KMAX mode index (see eob_wav_ringdown_A22's own guard
+ *   @param[in] k : KMAX mode index (see eob_wav_ringdown_rngv0's own guard
  *     for the supported set)
  *   @param[in] nu,X1,X2,chi1,chi2,Mbh,abh
  *   @param[out] ca1,ca2,ca3,ca4,ca5 : amplitude template coefficients
@@ -583,27 +746,27 @@ static void A22_mu(int m, int l, int lp, double af, double *mu_re, double *mu_im
  *   @param[out] sigmar,sigmai       : QNM complex frequency (Mbh units)
  *   @param[out] A0_out,dA0_out,d2A0_out,omg0_out,domg0_out : NQC target
  *     point (plain, un-normalized, at t0) -- see
- *     eob_wav_hlmNQC_find_a1a2a3_mrg_A22. d2A0_out is this mode's OWN
+ *     eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0. d2A0_out is this mode's OWN
  *     value (needed to combine (3,2)/(4,3)'s own spheroidal target with
- *     (2,2)/(3,3)'s spherical one via A22_mix_target_at_point -- see
+ *     (2,2)/(3,3)'s spherical one via rngv0_mix_target_at_point -- see
  *     there); for modes that don't need mixing it can simply be ignored.
  */
 /**
- * Function: A22_build_template_coeffs
+ * Function: rngv0_build_template_coeffs
  * --------------------------------------
  *   Given a target point (A0,dA0,d2A0,omg0), this mode's own QNM
  *   (alpha1,omega1), and its own template SHAPE (cA2,cA3,d1f,d2f, from
  *   a (nu,spin) fit surface), build the ext_tanhcosh_A2/ext_ph2
- *   coefficients ca1..cb3 -- the exact algebra QNMHybridFitCab_A22_lm
+ *   coefficients ca1..cb3 -- the exact algebra QNMHybridFitCab_rngv0_lm
  *   itself uses, factored out so it can ALSO be called with a target
  *   point that is NOT read directly off a fit surface (see
- *   eob_wav_ringdown_A22's (3,2)/(4,3) branches, which derive the target
+ *   eob_wav_ringdown_rngv0's (3,2)/(4,3) branches, which derive the target
  *   by properly mixing (2,2)'s/(3,3)'s own target with (3,2)'s/(4,3)'s
- *   own natural spherical inspiral value -- see A22_mix_target_at_point).
- *   See QNMHybridFitCab_A22_lm's own docstring for the ext_tanhcosh_A2/
+ *   own natural spherical inspiral value -- see rngv0_mix_target_at_point).
+ *   See QNMHybridFitCab_rngv0_lm's own docstring for the ext_tanhcosh_A2/
  *   ext_ph2 formulas and the cA2==0/d1f==0||d2f==0 (placeholder) guards.
  */
-static void A22_build_template_coeffs(double A0, double dA0, double d2A0,
+static void rngv0_build_template_coeffs(double A0, double dA0, double d2A0,
                                       double alpha1, double omega1, double Mbh, double omg0,
                                       double cA2, double cA3, double d1f, double d2f,
                                       double *ca1, double *ca2, double *ca3, double *ca4, double *ca5,
@@ -637,7 +800,7 @@ static void A22_build_template_coeffs(double A0, double dA0, double d2A0,
   }
 }
 
-void QNMHybridFitCab_A22_lm(int k, double nu, double X1, double X2, double chi1, double chi2,
+void QNMHybridFitCab_rngv0_lm(int k, double nu, double X1, double X2, double chi1, double chi2,
                             double Mbh, double abh,
                             double *ca1, double *ca2, double *ca3, double *ca4, double *ca5,
                             double *cb1, double *cb2, double *cb3,
@@ -650,8 +813,8 @@ void QNMHybridFitCab_A22_lm(int k, double nu, double X1, double X2, double chi1,
   const double af  = abh;
 
   double alpha1, omega1;
-  double alpha21_k = 0.0;  /* only meaningful (and only ever used) for a
-                              mode in A22_amp_uses_tanhcosh_A1 -- (2,2)
+  double alpha21_k = 0.0;  /* only meaningful (and only ever used) for
+                              (2,1)/(3,2)/(3,3)/(4,4) below -- (2,2)
                               never needs it, its own hardcoded fit below
                               is untouched */
   if (k == k22) {
@@ -684,44 +847,122 @@ void QNMHybridFitCab_A22_lm(int k, double nu, double X1, double X2, double chi1,
   const double X12  = X1 - X2;
   const double Shat = 0.5*(a0 + X12*a12);
 
-  /* ext_tanhcosh_A1 (A22_amp_uses_tanhcosh_A1): cA2 is FIXED at
-     0.5*alpha21_k, not fit -- this mode's fit surface (cAmp0) then holds
-     the sole free coefficient c3 directly, and cAmp1 goes unused.
-     Every other mode is untouched: both cA2 (cAmp0) and cA3 (cAmp1)
-     read from the fit surface, exactly as before this option existed.
-     ext_ph1_a21 (A22_phase_uses_ph1_a21) is the exact phase counterpart:
-     d1f (-> cb2 in A22_build_template_coeffs) is FIXED at alpha21_k
-     instead of read from cphf1, and this mode's fit surface (cphf0)
-     holds the sole free coefficient directly in d2f (-> cb3) instead of
-     d1f (-> cb2) -- swapped relative to the default ext_ph2 slotting
-     because A22_build_template_coeffs's own algebra is
-     cb1=delta_omg0*(1+d2f)/(d1f*d2f), cb2=d1f, cb3=d2f, and matching
-     waveform_fit.py's ext_ph1_a21 (d2c=alpha21 fixed, d1c=delta_omg0*
-     (1+d1f)/(d2c*d1f), d1f=cphf0 the one free coefficient) term-by-term
-     needs d1f(here)=alpha21_k, d2f(here)=cphf0 -- verified algebraically
-     equal, not just structurally similar. */
-  const int use_tanhcosh_A1 = A22_amp_uses_tanhcosh_A1(k);
-  const int use_ph1_a21     = A22_phase_uses_ph1_a21(k);
+  /* (2,1)/(3,2)/(3,3)/(4,4) below all use the 1-free-parameter shape
+     ansatz: cA2 is FIXED at 0.5*alpha21_k (not fit), and cA3 comes
+     directly from that mode's own cAmp0 fit surface -- (2,2) is the
+     only mode with a real, independently-fit cA2 (cAmp0) AND cA3
+     (cAmp1) pair. Phase side, same pattern: d1f (-> cb2 in
+     rngv0_build_template_coeffs) is FIXED at alpha21_k, and d2f comes
+     from that mode's own cphf0 fit surface -- swapped relative to
+     (2,2)'s own cphf0/cphf1 (-> d1f/d2f) slotting so that
+     rngv0_build_template_coeffs's algebra (cb1=delta_omg0*(1+d2f)/
+     (d1f*d2f), cb2=d1f, cb3=d2f) matches waveform_fit.py's ext_ph1_a21
+     (d2c=alpha21 fixed, d1c=delta_omg0*(1+d1f)/(d2c*d1f), d1f=cphf0 the
+     one free coefficient) term-by-term with d1f(here)=alpha21_k,
+     d2f(here)=cphf0. */
+  const int k21 = 0;
+  const int k32 = 3;
+  const int k33 = 4;
+  const int k44 = 8;
 
   double A0, dA0, d2A0, omg0, domg0, cA2, cA3, d1f, d2f;
-  {
-    A22_fit_set_t fs;
-    A22_get_fit_set(k, &fs);
-    A0      = fs.A0(Shat, nu);
-    dA0     = fs.dA0(Shat, nu);
-    d2A0    = fs.d2A0(Shat, nu);
-    omg0    = fs.omg0(Shat, nu);
-    domg0   = fs.domg0(Shat, nu);
-    cA2 = use_tanhcosh_A1 ? 0.5*alpha21_k : fs.cAmp0(Shat, nu);
-    cA3 = use_tanhcosh_A1 ? fs.cAmp0(Shat, nu) : fs.cAmp1(Shat, nu);
-    const double cphf0_val = fs.cphf0(Shat, nu);
-    d1f = use_ph1_a21 ? alpha21_k : cphf0_val;
-    d2f = use_ph1_a21 ? cphf0_val : fs.cphf1(Shat, nu);
+  if (k == k44) {
+    /* (4,4) is an EVEN-m mode, so its point-value quantities do NOT need
+       to vanish at the equal-mass/equal-spin point -- A0/dA0 are fit
+       directly (no fabs, no --parity odd) against (nu, chi44A),
+       chi44A = (1-5 nu) chi_S + chi_A X12 (chi_S=0.5(chi1+chi2),
+       chi_A=0.5(chi1-chi2) -- comparable_mass_fitter.py's
+       compute_spin_variables), an EVEN (swap-invariant) spin
+       combination, NOT chi21A/chiSdeltaA-like. d2A0 takes plain
+       (nu, S_hat) (SAME Shat local), same as omg0/domg0; cAmp0/cphf0
+       plain (nu, chi_eff=a0). */
+    const double chi_S   = 0.5*(chi1 + chi2);
+    const double chi_A   = 0.5*(chi1 - chi2);
+    const double chi44A  = (1. - 5.*nu)*chi_S + chi_A*X12;
+    A0    = A0_l4m4_sym(nu, chi44A);
+    dA0   = dA0_l4m4_sym(nu, chi44A);
+    d2A0  = d2A0_l4m4_sym(nu, Shat);
+    omg0  = omg0_l4m4_sym(nu, Shat);
+    domg0 = domg0_l4m4_sym(nu, Shat);
+    cA2   = 0.5*alpha21_k;
+    cA3   = cAmp_l4m4_0_sym(nu, a0);
+    d1f   = alpha21_k;
+    d2f   = cphf_l4m4_0_sym(nu, a0);
+  } else if (k == k33) {
+    /* (3,3) is an ODD-m mode: A0/dA0/d2A0 need the swap-odd
+       chiSdeltaA = chi_S*X12 + chi_A (chi_S=0.5(chi1+chi2),
+       chi_A=0.5(chi1-chi2) -- comparable_mass_fitter.py's
+       compute_spin_variables), NOT (S_hat, nu) -- ONE combination here
+       (unlike (2,1)'s own chi21A vs chi21D split), used for all three.
+       omg0/domg0 take plain (nu, S_hat) (SAME Shat local), cAmp0/cphf0
+       plain (nu, chi_eff=a0). */
+    const double chi_S      = 0.5*(chi1 + chi2);
+    const double chi_A      = 0.5*(chi1 - chi2);
+    const double chiSdeltaA = chi_S*X12 + chi_A;
+    A0    = A0_l3m3_sym(nu, chiSdeltaA, X12);
+    dA0   = dA0_l3m3_sym(nu, chiSdeltaA, X12);
+    d2A0  = d2A0_l3m3_sym(nu, chiSdeltaA, X12);
+    omg0  = omg0_l3m3_sym(nu, Shat);
+    domg0 = domg0_l3m3_sym(nu, Shat);
+    cA2   = 0.5*alpha21_k;
+    cA3   = cAmp_l3m3_0_sym(nu, a0);
+    d1f   = alpha21_k;
+    d2f   = cphf_l3m3_0_sym(nu, a0);
+  } else if (k == k21) {
+    /* (2,1)'s own fit functions don't share one single argument
+       convention: A0 needs the swap-odd chi21A = chi_S/(1-1.3 nu) X12 +
+       chi_A, dA0/d2A0
+       the slightly different chi21D = chi_S/(1-2.0 nu) X12 + chi_A
+       (chi_S=0.5(chi1+chi2), chi_A=0.5(chi1-chi2) -- comparable_mass_
+       fitter.py's compute_spin_variables), omg0/domg0 plain (nu, S_hat),
+       and cAmp0/cphf0 plain (nu, chi_eff=a0) -- three DIFFERENT second
+       arguments for one mode. */
+    const double chi_S  = 0.5*(chi1 + chi2);
+    const double chi_A  = 0.5*(chi1 - chi2);
+    const double chi21A = chi_S/(1. - 1.3*nu)*X12 + chi_A;
+    const double chi21D = chi_S/(1. - 2.0*nu)*X12 + chi_A;
+    A0    = A0_l2m1_sym(nu, chi21A, X12);
+    dA0   = dA0_l2m1_sym(nu, chi21D, X12);
+    d2A0  = d2A0_l2m1_sym(nu, chi21D, X12);
+    omg0  = omg0_l2m1_sym(nu, Shat);
+    domg0 = domg0_l2m1_sym(nu, Shat);
+    cA2   = 0.5*alpha21_k;
+    cA3   = cAmp_l2m1_0_sym(nu, a0);
+    d1f   = alpha21_k;
+    d2f   = cphf_l2m1_0_sym(nu, a0);
+  } else if (k == k22) {
+    /* (2,2) is the only mode with a real, independently-fit cA2/cA3
+       (cAmp0/cAmp1) AND d1f/d2f (cphf0/cphf1) pair -- every other mode
+       above/below fixes one of each analytically at alpha21_k. */
+    A0    = A0_l2m2_sym(Shat, nu);
+    dA0   = dA0_l2m2_sym(Shat, nu);
+    d2A0  = d2A0_l2m2_sym(Shat, nu);
+    omg0  = omg0_l2m2_sym(Shat, nu);
+    domg0 = domg0_l2m2_sym(Shat, nu);
+    cA2   = cAmp_l2m2_0_sym(Shat, nu);
+    cA3   = cAmp_l2m2_1_sym(Shat, nu);
+    d1f   = cphf_l2m2_0_sym(Shat, nu);
+    d2f   = cphf_l2m2_1_sym(Shat, nu);
+  } else if (k == k32) {
+    A0    = A0_l3m2_sym(Shat, nu);
+    dA0   = dA0_l3m2_sym(Shat, nu);
+    d2A0  = d2A0_l3m2_sym(Shat, nu);
+    omg0  = omg0_l3m2_sym(Shat, nu);
+    domg0 = domg0_l3m2_sym(Shat, nu);
+    cA2   = 0.5*alpha21_k;
+    cA3   = cAmp_l3m2_0_sym(Shat, nu);
+    d1f   = alpha21_k;
+    d2f   = cphf_l3m2_0_sym(Shat, nu);
+  } else {
+    /* (4,3)/(5,5): no fit yet -- identically 0, faded out by NQC
+       approaching t0 (see this file's own top-of-file docstring). */
+    A0 = dA0 = d2A0 = omg0 = domg0 = 0.0;
+    cA2 = cA3 = d1f = d2f = 0.0;
   }
 
   /* A0/dA0/d2A0 above are already PLAIN (not hat-normalized) --
      no un-normalization step here. */
-  A22_build_template_coeffs(A0, dA0, d2A0, alpha1, omega1, Mbh, omg0, cA2, cA3, d1f, d2f,
+  rngv0_build_template_coeffs(A0, dA0, d2A0, alpha1, omega1, Mbh, omg0, cA2, cA3, d1f, d2f,
                             ca1, ca2, ca3, ca4, ca5, cb1, cb2, cb3);
 
   *sigmar = alpha1;
@@ -739,7 +980,7 @@ void QNMHybridFitCab_A22_lm(int k, double nu, double X1, double X2, double chi1,
 }
 
 /**
- * Function: eob_wav_ringdown_template_A22
+ * Function: eob_wav_ringdown_template_rngv0
  * ----------------------------------------
  *   New (2,2) postpeak template -- tanh+1/cosh amplitude
  *   (waveform_fit.py's 'ext_tanhcosh_A2'), single-exponential-log phase
@@ -748,18 +989,14 @@ void QNMHybridFitCab_A22_lm(int k, double nu, double X1, double X2, double chi1,
  *   the phase).
  *
  *   logarg is clamped to a tiny positive floor rather than left free to
- *   go non-positive: verified directly (high-spin, unequal-mass
- *   SXS:BBH:0293-like parameters) that a (nu,spin) fit surface evaluated
- *   near/outside its own calibrated domain can produce a cb2/cb3 pair
- *   for which (1+cb3*exp(-cb2*x))/(1+cb3) crosses 0 almost immediately
- *   past x=0 (not just at extreme x) -- log() of that is NaN, which then
- *   silently corrupts the ENTIRE final waveform once the ringdown-tail
- *   samples feed a downstream cubic-spline resample (interp_uniform_grid),
- *   not just the ringdown itself. This does not change the template for
- *   any (cb1,cb2,cb3) that stay in the physically-intended regime (where
- *   the argument is always positive).
+ *   go non-positive: a (nu,spin) fit surface evaluated near/outside its
+ *   own calibrated domain can produce a cb2/cb3 pair for which
+ *   (1+cb3*exp(-cb2*x))/(1+cb3) crosses 0 near x=0, and log() of that is
+ *   NaN -- corrupting the whole waveform once the ringdown tail feeds a
+ *   downstream cubic-spline resample (interp_uniform_grid). No effect
+ *   for (cb1,cb2,cb3) in the physically-intended regime.
  */
-void eob_wav_ringdown_template_A22(double x,
+void eob_wav_ringdown_template_rngv0(double x,
                                    double ca1, double ca2, double ca3, double ca4, double ca5,
                                    double cb1, double cb2, double cb3,
                                    double sigmar, double sigmai, double *psi)
@@ -774,7 +1011,90 @@ void eob_wav_ringdown_template_A22(double x,
 }
 
 /**
- * Function: eob_A22_find_t0_raw
+ * Function: eob_wav_ringdown_ADeriv_rngv0
+ * ---------------------------------------
+ *   Analytic (A, dA/dx, d2A/dx2, Omega, dOmega/dx) of the SAME template
+ *   eob_wav_ringdown_template_rngv0 uses, at a general template-argument
+ *   x -- needed to move the NQC-matching/attachment point away from
+ *   x=0 (EOBPars->A22_t0_shift): the (nu,spin) fit surfaces
+ *   (QNMHybridFitCab_rngv0_lm) only give A0/dA0/d2A0/omega0/domega0 AT
+ *   x=0 (that's where they're calibrated, the true |h| peak), so
+ *   matching anywhere else needs these evaluated from the template's
+ *   own closed form instead -- same role as the old model's
+ *   eob_nqc_point_postpeak, but for THIS template's amplitude ansatz
+ *   (has the extra ca5/cosh(z) term postpeak's plain tanh doesn't) and
+ *   its phase ansatz with only cb1,cb2,cb3 (postpeak's more general
+ *   c1phi..c4phi with c4phi==0).
+ *   Used both by the direct base-mode NQC target (this file's own
+ *   eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0) and, via d2A, by the mixed-mode
+ *   ((3,2)/(4,3)) target inversion (rngv0_attach_mixed_mode_with_target's
+ *   own A0_nat/A0_prev etc.), which needs d2A0 too.
+ *
+ *   Amplitude: z=ca2*x+ca3, amp=ca1*tanh(z)+ca4+ca5/cosh(z),
+ *   A(x)=amp*exp(-sigmar*x).
+ *   d(amp)/dz = (ca1-ca5*sinh(z))/cosh(z)^2, so d(amp)/dx =
+ *   ca2*d(amp)/dz [chain rule, dz/dx=ca2 const].
+ *   d2(amp)/dz2 = -2*ca1*sinh(z)/cosh(z)^3 - 2*ca5/cosh(z)^3 +
+ *   ca5/cosh(z) [differentiating d(amp)/dz again; d/dz(1/cosh^2 z) =
+ *   -2 sinh(z)/cosh^3(z), d/dz(sinh(z)/cosh^2(z)) = (2-cosh^2(z))/
+ *   cosh^3(z) via the quotient rule + cosh^2-sinh^2=1], so
+ *   d2(amp)/dx2 = ca2^2*d2(amp)/dz2.
+ *   dA/dx = exp(-sigmar*x)*(d(amp)/dx - sigmar*amp);
+ *   d2A/dx2 = exp(-sigmar*x)*(d2(amp)/dx2 - 2*sigmar*d(amp)/dx +
+ *   sigmar^2*amp) [differentiate dA/dx's own product-rule form again].
+ *
+ *   Phase/frequency: u=cb3*exp(-cb2*x); with psi[1] = cb1*log((1+u)/
+ *   (1+cb3)) + sigmai*x (the log(1+cb3) normalization is a CONSTANT,
+ *   drops out of the derivative), d(psi[1])/dx =
+ *   sigmai - cb1*cb2*u/(1+u); d2(psi[1])/dx2 = cb1*cb2^2*u/(1+u)^2.
+ *
+ *   Mbh (final BH mass) unit conversion, omg/domg ONLY: x is Mbh-scaled
+ *   (x = t_raw*ooMbh - t0), so d(psi[1])/dx above is a Mbh-scaled
+ *   frequency (matching sigmai's own Mbh-scaled convention), NOT the
+ *   RAW d(phase)/dt_raw that omg0/domg0 (QNMHybridFitCab_rngv0_lm's own
+ *   "plain t-derivative" outputs) and the NQC solve's own
+ *   omg[jmax]/domg[jmax] use. Converting: phase(t) = psi[1](x(t)),
+ *   x(t)=t*ooMbh-t0, so omega_raw(t) = d(psi[1])/dx * dx/dt =
+ *   [d(psi[1])/dx]/Mbh -- ONE factor of Mbh, TWO for domega_raw/dt (a
+ *   second x-derivative). At x=0, cb1's own construction
+ *   (rngv0_build_template_coeffs: cb1=delta_omg0*(1+d2f)/(d1f*d2f),
+ *   delta_omg0=omega1-Mbh*omg0, sigmai=omega1) makes [d(psi[1])/dx](x=0)
+ *   collapse exactly to Mbh*omg0, so omg's Mbh-corrected value matches
+ *   QNMHybridFitCab_rngv0_lm's own omg0_out exactly at x=0. domg does NOT:
+ *   a genuine ~5-10% residual (for (2,2); larger for some higher modes)
+ *   from how d1f/d2f were themselves fit on the Python side, not a
+ *   units bug -- see rngv0_HM_domg_use_fit. A/dA/d2A need no such
+ *   conversion: rngv0_build_template_coeffs's amplitude branch
+ *   (ca1/ca4/ca5) has no Mbh dependence anywhere, unlike its phase
+ *   branch's explicit delta_omg0=omega1-Mbh*omg0.
+ */
+void eob_wav_ringdown_ADeriv_rngv0(double x, double Mbh,
+                                 double ca1, double ca2, double ca3, double ca4, double ca5,
+                                 double cb1, double cb2, double cb3,
+                                 double sigmar, double sigmai,
+                                 double *A, double *dA, double *d2A, double *omg, double *domg)
+{
+  const double z   = ca2*x + ca3;
+  const double thz = tanh(z);
+  const double chz = cosh(z);
+  const double shz = sinh(z);
+  const double amp     = ca1*thz + ca4 + ca5/chz;
+  const double damp_dz = (ca1 - ca5*shz)/(chz*chz);
+  const double damp_dx = ca2*damp_dz;
+  const double d2amp_dz2 = -2.*ca1*shz/(chz*chz*chz) - 2.*ca5/(chz*chz*chz) + ca5/chz;
+  const double d2amp_dx2 = ca2*ca2*d2amp_dz2;
+  const double e = exp(-sigmar*x);
+  *A   = amp * e;
+  *dA  = e * (damp_dx - sigmar*amp);
+  *d2A = e * (d2amp_dx2 - 2.*sigmar*damp_dx + sigmar*sigmar*amp);
+
+  const double u = cb3*exp(-cb2*x);
+  *omg  = (sigmai - cb1*cb2*u/(1.+u)) / Mbh;
+  *domg = (cb1*cb2*cb2*u/((1.+u)*(1.+u))) / (Mbh*Mbh);
+}
+
+/**
+ * Function: eob_rngv0_find_t0_raw
  * ------------------------------
  *   t0 (RAW, M=1 units) for the new ringdown-NQC model: the EXACT SAME
  *   procedure eob_wav_ringdown_v1 itself uses for tmrg[k22] (refined peak
@@ -782,7 +1102,7 @@ void eob_wav_ringdown_template_A22(double x,
  *   including its edge extrapolation for when the peak sits too close to
  *   the end of the dynamics array), minus the same NR-calibrated
  *   eob_nqc_timeshift(nu,chi1) shift AND the same extra "-2M" term
- *   eob_wav_ringdown_v1 itself applies (tmrgA22 = tOmg_pk-(DeltaT_nqc+2)/Mbh)
+ *   eob_wav_ringdown_v1 itself applies (tmrg_rngv0 = tOmg_pk-(DeltaT_nqc+2)/Mbh)
  *   -- that "-2M" is NOT an attachment-convention artifact, it is part of
  *   the NR-calibrated proxy itself: it's what makes the Omega_orb-peak
  *   proxy line up with the TRUE (2,2) amplitude peak (eob_wav_ringdown_v1
@@ -796,11 +1116,11 @@ void eob_wav_ringdown_template_A22(double x,
  *   +2M attachment delay past its own tmrg.
  *
  *   Always called with the FULL dynamics `dyn` (both from
- *   eob_wav_ringdown_A22 and eob_wav_hlmNQC_find_a1a2a3_mrg_A22, which
+ *   eob_wav_ringdown_rngv0 and eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0, which
  *   also receives the merger-segment-only dyn_mrg but deliberately does
  *   NOT use it here) so both consumers agree on IDENTICALLY the same t0.
  */
-double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
+double eob_rngv0_find_t0_raw(Dynamics *dyn, double nu, double chi1)
 {
   double *Omega = dyn->data[EOB_OMGORB];
   const int dynsize = dyn->size;
@@ -814,25 +1134,14 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
   }
 
   /* LOCAL sample spacing around index_pk, NOT dyn->dt: this function is
-     called TWICE per EOBRunPy run (once from
-     eob_wav_hlmNQC_find_a1a2a3_mrg_A22, on the pre-merger-join `dyn`; once
-     from eob_wav_ringdown_A22, on `dyn` AFTER TEOBResumS.c's
-     Dynamics_join() has spliced in the uniformly-interpolated
-     merger-segment dynamics at dt_merger_interp) -- Dynamics_join() only
-     copies in the new tail's time/data arrays, it does NOT update the
-     scalar dyn->dt field, which stays stuck at whatever the ORIGINAL
-     (pre-join, typically much coarser adaptive-step) value was. Using
-     that stale dt in the find_max() 7-point local-polynomial fit below
-     (which assumes UNIFORM spacing dt between its input points) silently
-     computed a badly wrong t0 in the second (post-join) call -- verified
-     directly: dyn->dt stuck at 0.1 while the ACTUAL post-join spacing at
-     index_pk was 0.5, producing a >100M spurious difference between the
-     NQC-fit call's and the ringdown-attach call's own idea of "t0", which
-     showed up as a real amplitude/phase discontinuity at attachment
-     (worst for (3,2), whose NQC target/ringdown-template split across
-     this same t0 amplifies any such mismatch through the spheroidal-
-     spherical mixing). Recomputing dt from the time array directly next
-     to index_pk is correct in BOTH calls regardless of any join. */
+     called TWICE per EOBRunPy run (once pre-merger-join, once after
+     TEOBResumS.c's Dynamics_join() has spliced in the uniformly-
+     interpolated merger-segment dynamics). Dynamics_join() updates the
+     time/data arrays but not the scalar dyn->dt field, which stays
+     stuck at the original (pre-join, coarser) value -- using it in the
+     find_max() 7-point local-polynomial fit below (which assumes
+     uniform spacing) would give the two calls different t0 values and
+     a visible discontinuity at attachment. */
   const double dt = dyn->time[index_pk] - dyn->time[index_pk-1];
 
   const int n = 7;
@@ -855,7 +1164,7 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
       Omega_pk_grid[5] = 2.*Omega_pk_grid[4]-Omega_pk_grid[3];
       Omega_pk_grid[6] = 2.*Omega_pk_grid[5]-Omega_pk_grid[4];
     } else {
-      errorexit("eob_A22_find_t0_raw: wrong counting (ni)\n");
+      errorexit("eob_rngv0_find_t0_raw: wrong counting (ni)\n");
     }
     tOmg_pk = find_max(n, dt, tmax, Omega_pk_grid, NULL);
   } else {
@@ -868,16 +1177,37 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
 
 /* KMAX indices of the modes this file supports (l(l-1)/2+m-2 convention,
    same as everywhere else in TEOBResumS -- see LINDEX/MINDEX). */
-#define A22_K21 0
-#define A22_K22 1
-#define A22_K32 3
-#define A22_K33 4
-#define A22_K43 7
-#define A22_K44 8
-#define A22_K55 13
+#define RNGV0_K21 0
+#define RNGV0_K22 1
+#define RNGV0_K32 3
+#define RNGV0_K33 4
+#define RNGV0_K43 7
+#define RNGV0_K44 8
+#define RNGV0_K55 13
+
+/* Internal (NOT exposed via EOBPars/CLI) toggle for
+   eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0's own NQC-matching target: whether
+   higher modes' (every mode except (2,2), which always uses the
+   analytical domg -- see that function's own docstring) domg target
+   comes from the (nu,spin) fit's own domg0 output (1, DEFAULT) or this
+   mode's own calibrated template, evaluated analytically via
+   eob_wav_ringdown_ADeriv_rngv0 at x=0 (0).
+   HMs' matching point never moves (only (2,2)'s can, via
+   EOBPars->A22_t0_shift), so domg0_out (calibrated exactly there) is
+   the trustworthy target, DESPITE disagreeing substantially from the
+   analytical value for some modes: HMs' cb1/cb2/cb3 are built from a
+   FIXED, not independently fit, shape parameter (e.g. d1f=alpha21_k,
+   the QNM's own overtone-amplitude ratio -- see QNMHybridFitCab_rngv0_lm's
+   own d1f/d2f assignment per mode), unlike (2,2)'s own non-heuristic
+   cb-fit. Using the analytical value for HMs anyway (0) corrupts d2A_S
+   in (3,2)/(4,3)'s own mixing template-shape inversion
+   (rngv0_build_template_coeffs), visibly inflating (3,2)'s amplitude for
+   some configurations -- set to 0 only for comparison, not a safe
+   default. */
+static const int rngv0_HM_domg_use_fit = 1;
 
 /**
- * Function: A22_attach_mixed_mode
+ * Function: rngv0_attach_mixed_mode
  * ---------------------------------
  *   Attach mode (l,m) in [idx,size) when it needs spheroidal-spherical
  *   MIXING with the already-attached Y(l-1,m) (currently only (3,2)
@@ -891,29 +1221,19 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
  *   closed-form: S(l,m) and Y(l-1,m) decay/oscillate at DIFFERENT QNM
  *   rates, so their weighted sum has no simple constant-phase-shift
  *   representation the way a single scaled mode does (see the base-mode
- *   loop in eob_wav_ringdown_A22) -- amp/phase are extracted via atan2
+ *   loop in eob_wav_ringdown_rngv0) -- amp/phase are extracted via atan2
  *   and numerically unwrap()ped, same as spheroidal.py's own
  *   create_wdict.
  *
  *   S(l,m)'s own template (ca1..sigmai) is built by the CALLER
- *   (A22_attach_mixed_mode_with_target) from a target point that already
+ *   (rngv0_attach_mixed_mode_with_target) from a target point that already
  *   properly mixes (l-1,m)'s own SPHERICAL (nu,spin)-fit target with
- *   (l,m)'s own SPHERICAL (nu,spin)-fit target -- see A22_mix_target_
- *   at_point there -- so ca1..sigmai already match VALUE *and* DERIVATIVE
- *   of the true target at x=0, not just the value (an earlier version of
- *   this function instead rescaled a raw, unmixed S(l,m) template by a
- *   single constant "mu_eff" solved to match the value alone --
- *   value-continuous but NOT derivative-continuous, producing a visible
- *   frequency kink right at attachment; verified directly, e.g.
- *   SXS:BBH:1155's (3,2): M*omega jumps ~0.31->0.38 in one sample at t0
- *   with that approach; a later version instead used S(l,m)'s own
- *   QNMHybridFitCab_A22_lm(k,...) output DIRECTLY, un-mixed -- wrong once
- *   it became clear the (nu,spin) fit for A0/dA0/d2A0/omg0/domg0 targets
- *   the SPHERICAL mode, not the spheroidal one; only cAmp/cphf are
- *   genuinely spheroidal-basis, see A22_attach_mixed_mode_with_target's
- *   own docstring). What THIS function still must do is apply
+ *   (l,m)'s own SPHERICAL (nu,spin)-fit target (rngv0_mix_target_at_point),
+ *   so ca1..sigmai already match VALUE *and* DERIVATIVE of the true
+ *   target at x=0, not just the value -- required for a continuous
+ *   frequency at attachment. What THIS function still must do is apply
  *   phi_own_rot: the template itself is built in
- *   eob_wav_ringdown_template_A22's own "phase(0)=0" gauge (matching only
+ *   eob_wav_ringdown_template_rngv0's own "phase(0)=0" gauge (matching only
  *   the target's magnitude/frequency, via ca1..cb3), so its own ABSOLUTE
  *   phase at x=0 still needs a separate rotation to match the target's own
  *   phase there -- exactly kerrorbits' own phases_S[lm]
@@ -922,7 +1242,7 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
  *
  *   @param[in]  k                 : KMAX index of mode (l,m) being attached
  *   @param[in]  l,m               : this mode's own (l,m)
- *   @param[in]  af                : remnant spin (A22_mu's own argument)
+ *   @param[in]  af                : remnant spin (rngv0_mu's own argument)
  *   @param[in]  Yprev_re,Yprev_im : already-attached Y(l-1,m) real/imag,
  *                                   arrays of length nring over [idx,size),
  *                                   in Y(l-1,m)'s own REAL (Deltaphi-
@@ -930,14 +1250,14 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
  *                                   the inspiral) phase gauge -- matching
  *                                   kerrorbits' own phases_Ylm[(l-1,m)]
  *   @param[in]  nring             : size-idx
- *   @param[in]  t,ooMbh,t0,idx,size : as in eob_wav_ringdown_A22
+ *   @param[in]  t,ooMbh,t0,idx,size : as in eob_wav_ringdown_rngv0
  *   @param[in]  ca1..sigmai       : S(l,m)'s own template coefficients,
  *                                   built by the caller from the properly
  *                                   mixed target (see above), NOT
- *                                   QNMHybridFitCab_A22_lm(k,...)'s raw
+ *                                   QNMHybridFitCab_rngv0_lm(k,...)'s raw
  *                                   (unmixed) output
  *   @param[in]  phi_own_rot       : S(l,m)'s own target ABSOLUTE phase at
- *                                   x=0 (A22_mix_target_at_point's own
+ *                                   x=0 (rngv0_mix_target_at_point's own
  *                                   phi_out) -- the extra rotation
  *                                   ca1..cb3's "phase(0)=0" gauge needs,
  *                                   see above
@@ -945,7 +1265,7 @@ double eob_A22_find_t0_raw(Dynamics *dyn, double nu, double chi1)
  *                                   Y(l-1,m) by the caller (base-mode loop)
  *   @param[out] hlm               : phase[k]/ampli[k] filled for j in [idx,size)
  */
-static void A22_attach_mixed_mode(int k, int l, int m, double af,
+static void rngv0_attach_mixed_mode(int k, int l, int m, double af,
                                   const double *Yprev_re, const double *Yprev_im, int nring,
                                   double *t, double ooMbh, double t0, int idx, int size,
                                   double ca1, double ca2, double ca3, double ca4, double ca5,
@@ -956,8 +1276,8 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
 {
   double mu_cross_re, mu_cross_im;  /* mu(m,l,l-1,0) */
   double mu_own_re,   mu_own_im;    /* mu(m,l,l,0)   */
-  A22_mu(m, l, l-1, af, &mu_cross_re, &mu_cross_im);
-  A22_mu(m, l,  l , af, &mu_own_re,   &mu_own_im);
+  rngv0_mu(m, l, l-1, af, &mu_cross_re, &mu_cross_im);
+  rngv0_mu(m, l,  l , af, &mu_own_re,   &mu_own_im);
 
   /* cPrev = mu_cross / mu_diag_lp  (complex division) */
   const double denom_abs2 = mu_diag_lp_re*mu_diag_lp_re + mu_diag_lp_im*mu_diag_lp_im;
@@ -973,7 +1293,7 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
   for (int j = idx; j < size; j++) {
     const int jj = j - idx;
     double psi[2];
-    eob_wav_ringdown_template_A22(t[j]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai, psi);
+    eob_wav_ringdown_template_rngv0(t[j]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai, psi);
     /* S_raw = amp*exp(-i*phase), same h=A*exp(-i*phi) convention as
        everywhere else in TEOBResumS (and spheroidal.py's own
        create_wdict) -- in the template's OWN "phase(0)=0" gauge. */
@@ -994,25 +1314,18 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
 
   /* TEOBResumS's own hlm->ampli[k] is a SIGNED quantity for some (l,m)
      (e.g. (3,2)): the mode's own "canonical" sign, carried unchanged
-     throughout inspiral, can be negative (verified directly: -0.15ish
-     for (3,2) at this attachment point, for a q=2/chi1=0.3/chi2=-0.1
-     config) -- but Yre/Yim above always yields amp=sqrt(Yre^2+Yim^2)>=0
-     (a POSITIVE-modulus gauge). Writing that positive modulus directly
-     into hlm->ampli[k], as this used to do, silently flips the array's
-     own sign convention exactly at attachment -- z=A*exp(-i*phi) itself
-     stays perfectly continuous (a POSITIVE amp with phase+pi represents
-     the SAME complex value as a NEGATIVE amp with phase), so this was
-     invisible in any complex-valued check, but any consumer that treats
-     "ampli" as its own continuous real time series (a downstream spline
-     resample, e.g. EOBRunPy's own interp_uniform_grid, or a naive
-     plot of A(t)) sees a genuine sign flip -- interpolating straight
-     through zero and producing a large, spurious dip/spike exactly at
-     the join. Fix: pick whichever of the two equivalent (ampli,phase)
-     representations continues the sign hlm->ampli[k][idx] ALREADY had
-     (read here before being overwritten below), applying the
-     compensating +pi phase shift the OTHER representation would need
-     BEFORE the Dphi continuity correction (so Dphi still exactly
-     matches hlm->phase[k][idx], just in the now sign-consistent gauge). */
+     throughout inspiral, can be negative -- but Yre/Yim above always
+     yields amp=sqrt(Yre^2+Yim^2)>=0 (a POSITIVE-modulus gauge). Writing
+     that positive modulus directly into hlm->ampli[k] would silently
+     flip the array's own sign convention at attachment: z=A*exp(-i*phi)
+     itself stays continuous (positive amp with phase+pi == negative amp
+     with phase), but a downstream consumer treating "ampli" as its own
+     continuous real time series (e.g. EOBRunPy's interp_uniform_grid, or
+     a plot of A(t)) sees a spurious dip/spike at the join. Fix: pick
+     whichever of the two equivalent (ampli,phase) representations
+     continues the sign hlm->ampli[k][idx] already had (read here before
+     being overwritten below), applying the compensating +pi phase shift
+     BEFORE the Dphi continuity correction. */
   const int neg_amp = (hlm->ampli[k][idx] < 0.0);
   if (neg_amp) {
     for (int jj = 0; jj < nring; jj++) Yph[jj] += M_PI;
@@ -1028,17 +1341,17 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
 }
 
 /**
- * Function: eob_wav_ringdown_A22
+ * Function: eob_wav_ringdown_rngv0
  * --------------------------------
  *   Ringdown calculation and match to the dynamics for the new multi-
- *   mode model (EOBPars->ringdown_model == RINGDOWN_A22). t0 is located
- *   exactly as in the old model (eob_A22_find_t0_raw -- Omega-orbital-
+ *   mode model (EOBPars->ringdown_model == RINGDOWN_RNGV0). t0 is located
+ *   exactly as in the old model (eob_rngv0_find_t0_raw -- Omega-orbital-
  *   peak minus eob_nqc_timeshift, no extra +2M) and is SHARED by every
  *   mode -- "usual" for this kind of peak-anchored template, no
  *   per-mode dtmrg offset like the old model's HM path.
  *
  *   (2,1),(2,2),(3,3),(4,4),(5,5) need no spheroidal-spherical mixing --
- *   their (nu,spin) global-fit surfaces (QNMHybridFitCab_A22_lm) are
+ *   their (nu,spin) global-fit surfaces (QNMHybridFitCab_rngv0_lm) are
  *   calibrated directly at the TRUE SPHERICAL |h_lm| peak (kind_pk=
  *   'A22', see that function's own docstring), so the template built
  *   from them IS already the spherical mode: attached AS-IS, with NO
@@ -1051,10 +1364,10 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
  *   whole model's validation history depends on). mu_diag_re/im[k] is
  *   still computed here for k22/k33 -- needed downstream by (3,2)'s/
  *   (4,3)'s own mixing (both the template attachment and the NQC
- *   target, see A22_attach_mixed_mode / A22_mix_target_at_point) -- just
+ *   target, see rngv0_attach_mixed_mode / rngv0_mix_target_at_point) -- just
  *   not applied to k's OWN output. (3,2) and (4,3) themselves ARE
  *   genuinely spheroidal (no direct spherical fit) and get MIXED with
- *   the already-attached (2,2)/(3,3) via A22_attach_mixed_mode -- see
+ *   the already-attached (2,2)/(3,3) via rngv0_attach_mixed_mode -- see
  *   this file's own header comment and that function's docstring.
  *
  *   errorexit()s if any active mode is outside the supported set, or if
@@ -1067,22 +1380,22 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
  */
 
 /**
- * Function: A22_mix_target_at_point
+ * Function: rngv0_mix_target_at_point
  * -----------------------------------
  *   Combine two independently-known analytic complex pieces
  *   z1 = A0_1*exp(-i*[phi0_1+phi1(x)]), z2 = A0_2*exp(-i*[phi0_2+phi2(x)])
  *   -- each given by its own (A0,dA0,d2A0,omega0,domega0) in the gauge
  *   where its OWN "shape" phase is 0 at x=0 (the natural gauge
- *   QNMHybridFitCab_A22_lm's own A0_out/dA0_out/d2A0_out/omg0_out/
+ *   QNMHybridFitCab_rngv0_lm's own A0_out/dA0_out/d2A0_out/omg0_out/
  *   domg0_out are already in, and the SAME gauge a natural, un-fit
  *   inspiral trajectory's own finite-difference derivatives sit in too),
  *   PLUS its own separate absolute phase offset phi0_i (c1,c2 below are
  *   PRE-ROTATED by exp(-i*phi0_i) so this function itself only ever sees
- *   the phi0=0 gauge quantities -- see eob_wav_ringdown_A22's own
+ *   the phi0=0 gauge quantities -- see eob_wav_ringdown_rngv0's own
  *   callers) -- into the (A,dA,d2A,omega,phi) of Z = c1*z1 + c2*z2 at
  *   x=0, for arbitrary complex constants c1,c2.
  *
- *   Used by A22_attach_mixed_mode_with_target to build S(l,m)'s own
+ *   Used by rngv0_attach_mixed_mode_with_target to build S(l,m)'s own
  *   PROPERLY MIXED target: inverting Y(l,m) = cPrev*Y(l-1,m) + mu_own*
  *   S(l,m) for S(l,m), i.e. z1 = Y(l-1,m)'s own SPHERICAL (nu,spin)-fit
  *   target (c1 = -cPrev/mu_own, rotated by Y(l-1,m)'s own REAL absolute
@@ -1095,12 +1408,12 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
  *   sum_of_three_modes combines them into outS['A'/'dA'/'d2A'/'omg'],
  *   which store() writes directly as the S(l,m) template's own A0/dA0/
  *   d2A0/delta_omg0 -- i.e. this function is that same combination, and
- *   its A_out/dA_out/d2A_out/omg_out feed A22_build_template_coeffs the
+ *   its A_out/dA_out/d2A_out/omg_out feed rngv0_build_template_coeffs the
  *   same way. phi_out is the combination's own absolute phase (matching
  *   kerrorbits' phases_S[lm] = rm2pi_from_phase(outSlm['p'])) -- since
- *   eob_wav_ringdown_template_A22 always builds S(l,m) in ITS OWN
+ *   eob_wav_ringdown_template_rngv0 always builds S(l,m) in ITS OWN
  *   "phase(0)=0" gauge (matching only A_out/dA_out/omg_out), phi_out is
- *   the SEPARATE rotation A22_attach_mixed_mode's own phi_own_rot
+ *   the SEPARATE rotation rngv0_attach_mixed_mode's own phi_own_rot
  *   parameter needs, exactly like kerrorbits' own hSlm=...*
  *   exp(-1j*phases_Slm[lm]) in get_mixed_ringdown_waveform.
  *
@@ -1114,7 +1427,7 @@ static void A22_attach_mixed_mode(int k, int l, int m, double af,
  *   finite-difference differentiation of the directly-summed signal
  *   (matched to 6-7 significant figures).
  */
-static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, double omg0_1, double domg0_1,
+static void rngv0_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, double omg0_1, double domg0_1,
                                     double c1_re, double c1_im,
                                     double A0_2, double dA0_2, double d2A0_2, double omg0_2, double domg0_2,
                                     double c2_re, double c2_im,
@@ -1130,18 +1443,18 @@ static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, do
   const double z2pp_re = d2A0_2 - A0_2*omg0_2*omg0_2;
   const double z2pp_im = -(2.*dA0_2*omg0_2 + A0_2*domg0_2);
 
-#define A22_CMUL_RE(ar,ai,br,bi) ((ar)*(br)-(ai)*(bi))
-#define A22_CMUL_IM(ar,ai,br,bi) ((ar)*(bi)+(ai)*(br))
+#define RNGV0_CMUL_RE(ar,ai,br,bi) ((ar)*(br)-(ai)*(bi))
+#define RNGV0_CMUL_IM(ar,ai,br,bi) ((ar)*(bi)+(ai)*(br))
 
-  const double Z_re   = A22_CMUL_RE(c1_re,c1_im,z1_re,z1_im)   + A22_CMUL_RE(c2_re,c2_im,z2_re,z2_im);
-  const double Z_im   = A22_CMUL_IM(c1_re,c1_im,z1_re,z1_im)   + A22_CMUL_IM(c2_re,c2_im,z2_re,z2_im);
-  const double Zp_re  = A22_CMUL_RE(c1_re,c1_im,z1p_re,z1p_im) + A22_CMUL_RE(c2_re,c2_im,z2p_re,z2p_im);
-  const double Zp_im  = A22_CMUL_IM(c1_re,c1_im,z1p_re,z1p_im) + A22_CMUL_IM(c2_re,c2_im,z2p_re,z2p_im);
-  const double Zpp_re = A22_CMUL_RE(c1_re,c1_im,z1pp_re,z1pp_im) + A22_CMUL_RE(c2_re,c2_im,z2pp_re,z2pp_im);
-  const double Zpp_im = A22_CMUL_IM(c1_re,c1_im,z1pp_re,z1pp_im) + A22_CMUL_IM(c2_re,c2_im,z2pp_re,z2pp_im);
+  const double Z_re   = RNGV0_CMUL_RE(c1_re,c1_im,z1_re,z1_im)   + RNGV0_CMUL_RE(c2_re,c2_im,z2_re,z2_im);
+  const double Z_im   = RNGV0_CMUL_IM(c1_re,c1_im,z1_re,z1_im)   + RNGV0_CMUL_IM(c2_re,c2_im,z2_re,z2_im);
+  const double Zp_re  = RNGV0_CMUL_RE(c1_re,c1_im,z1p_re,z1p_im) + RNGV0_CMUL_RE(c2_re,c2_im,z2p_re,z2p_im);
+  const double Zp_im  = RNGV0_CMUL_IM(c1_re,c1_im,z1p_re,z1p_im) + RNGV0_CMUL_IM(c2_re,c2_im,z2p_re,z2p_im);
+  const double Zpp_re = RNGV0_CMUL_RE(c1_re,c1_im,z1pp_re,z1pp_im) + RNGV0_CMUL_RE(c2_re,c2_im,z2pp_re,z2pp_im);
+  const double Zpp_im = RNGV0_CMUL_IM(c1_re,c1_im,z1pp_re,z1pp_im) + RNGV0_CMUL_IM(c2_re,c2_im,z2pp_re,z2pp_im);
 
-#undef A22_CMUL_RE
-#undef A22_CMUL_IM
+#undef RNGV0_CMUL_RE
+#undef RNGV0_CMUL_IM
 
   const double A = sqrt(Z_re*Z_re + Z_im*Z_im);
   *A_out   = A;
@@ -1152,7 +1465,7 @@ static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, do
        BOTH are still placeholder fits) -- amplitude derivative/d2A/omega
        are 0/0 here. They multiply/shift a target amplitude that is
        itself exactly 0, so any finite value would do; 0 is the simplest,
-       and (unlike NaN) doesn't poison A22_build_template_coeffs below. */
+       and (unlike NaN) doesn't poison rngv0_build_template_coeffs below. */
     *dA_out = 0.0; *d2A_out = 0.0; *omg_out = 0.0;
     return;
   }
@@ -1170,14 +1483,14 @@ static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, do
 }
 
 /**
- * Function: A22_attach_mixed_mode_with_target
+ * Function: rngv0_attach_mixed_mode_with_target
  * -----------------------------------------------
  *   Build S(l,m)'s own properly-mixed target and template coefficients,
- *   then attach (l,m) via A22_attach_mixed_mode -- the C-code analogue of
+ *   then attach (l,m) via rngv0_attach_mixed_mode -- the C-code analogue of
  *   kerrorbits/ringdown.py's own get_imr_multipoles(): (1) EVERY mode,
  *   base or mixed, gets NQC-corrected on its own SPHERICAL basis first
  *   (kerrorbits' get_nqc_multipole, using nqc_point_vals_A22pk -- here,
- *   eob_wav_hlmNQC_find_a1a2a3_mrg_A22, using QNMHybridFitCab_A22_lm(k,...)'s
+ *   eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0, using QNMHybridFitCab_rngv0_lm(k,...)'s
  *   own A0/dA0/d2A0/omg0/domg0 target directly, now that the (nu,spin) fit
  *   surface itself is calibrated on the SPHERICAL decomposition -- see
  *   comparable_mass_fitter.py's run_primary_fit_multistart, dual-fit
@@ -1186,21 +1499,21 @@ static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, do
  *   Y(l-1,m)+mu_own*S(l,m) at x=0 using Y(l-1,m)'s and Y(l,m)'s own
  *   (NQC-corrected, spherical) targets (kerrorbits' get_ringdown_
  *   waveforms_spheroidal/store(), combining nqcYlm[lm]/nqcYlm[(l-1,m)] via
- *   sum_of_three_modes) -- A22_mix_target_at_point, VALUE *and*
+ *   sum_of_three_modes) -- rngv0_mix_target_at_point, VALUE *and*
  *   DERIVATIVE, not just value (an intermediate version of this function
  *   used only the value, producing a visible frequency kink right at
  *   attachment: SXS:BBH:1155's (3,2) M*omega jumping ~0.31->0.38 in one
  *   sample at t0); (3) S(l,m)'s template is built from this target using
  *   its OWN shape (cAmp/cphf, genuinely spheroidal, from THIS SAME
- *   QNMHybridFitCab_A22_lm(k,...) call -- kerrorbits' get_pfit_spheroidal);
+ *   QNMHybridFitCab_rngv0_lm(k,...) call -- kerrorbits' get_pfit_spheroidal);
  *   (4) the actual attached array is the array-level SUM cPrev*Y(l-1,m)(t)
- *   + mu_own*S(l,m)(t) (A22_attach_mixed_mode, kerrorbits' own
+ *   + mu_own*S(l,m)(t) (rngv0_attach_mixed_mode, kerrorbits' own
  *   get_mixed_ringdown_waveform) -- unchanged by this function.
  *
  *   (4,3) has no dedicated (nu,spin) fit yet (A0_l4m3 doesn't exist --
- *   A22_get_fit_set falls back to A22_fit_placeholder for k43, detected
- *   here via cA2==0.0): falls back to a local finite-difference of its own
- *   untouched (NQC stays OFF for it, see eob_wav_hlmNQC_find_a1a2a3_mrg_A22)
+ *   QNMHybridFitCab_rngv0_lm's k43 case is identically 0, detected here
+ *   via cA2==0.0): falls back to a local finite-difference of its own
+ *   untouched (NQC stays OFF for it, see eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0)
  *   natural inspiral trajectory instead.
  *
  *   @param[in] k,l,m   : mode (l,m) being attached (KMAX index k)
@@ -1210,7 +1523,7 @@ static void A22_mix_target_at_point(double A0_1, double dA0_1, double d2A0_1, do
  *   @param[in] mu_diag_lp_re/im : mu(m,l-1,l-1,0), already computed by
  *     the caller
  */
-static void A22_attach_mixed_mode_with_target(
+static void rngv0_attach_mixed_mode_with_target(
     int k, int l, int m, int kprev,
     double nu, double X1, double X2, double chi1, double chi2, double Mbh, double abh,
     const double *Yprev_re, const double *Yprev_im, int nring,
@@ -1223,19 +1536,18 @@ static void A22_attach_mixed_mode_with_target(
      from the SAME (nu,spin) fit surface: the shape feeds S(l,m)'s
      template directly (step 3 above); the point-value target is the
      mode's own "natural" (Y(l,m)) piece in the mixing (step 2), replacing
-     eob_wav_hlmNQC_find_a1a2a3_mrg_A22's role of applying it AS a
-     correction to the array (which A22_attach_mixed_mode's own summing
+     eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0's role of applying it AS a
+     correction to the array (which rngv0_attach_mixed_mode's own summing
      loop bypasses for the mixed-mode output anyway -- see its docstring).
      Placeholder (no real fit, e.g. (4,3) currently) is detected via
-     cA2==0.0 (A22_build_template_coeffs's own guard) and handled by
+     cA2==0.0 (rngv0_build_template_coeffs's own guard) and handled by
      falling back to a local finite-difference of the untouched array. */
-  double ca1_unused,ca2_unused,ca3_unused,ca4_unused,ca5_unused,
-        cb1_unused,cb2_unused,cb3_unused,sigmar,sigmai;
+  double ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai;
   double cA2,cA3,d1f,d2f;
   double A0_nat,dA0_nat,d2A0_nat,omg0_nat,domg0_nat;
-  QNMHybridFitCab_A22_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
-                         &ca1_unused,&ca2_unused,&ca3_unused,&ca4_unused,&ca5_unused,
-                         &cb1_unused,&cb2_unused,&cb3_unused,&sigmar,&sigmai,
+  QNMHybridFitCab_rngv0_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
+                         &ca1,&ca2,&ca3,&ca4,&ca5,
+                         &cb1,&cb2,&cb3,&sigmar,&sigmai,
                          &A0_nat,&dA0_nat,&d2A0_nat,&omg0_nat,&domg0_nat,
                          &cA2,&cA3,&d1f,&d2f);
 
@@ -1264,7 +1576,7 @@ static void A22_attach_mixed_mode_with_target(
   if (cA2 == 0.0) {
     /* No dedicated fit yet -- fall back to the untouched (NQC-OFF) array's
        own local finite-difference derivative, in PLAIN (t, M=1) units (NOT
-       Mbh-rescaled "x" units -- QNMHybridFitCab_A22_lm's own dA0_out/
+       Mbh-rescaled "x" units -- QNMHybridFitCab_rngv0_lm's own dA0_out/
        omg0_out are plain t-derivatives, see its own docstring), matching
        kerrorbits' own phases_Y[lm]/nqcYlm[lm] mechanism minus the
        dedicated fit this mode doesn't have. Falls back further to a
@@ -1298,17 +1610,23 @@ static void A22_attach_mixed_mode_with_target(
      Deltaphi-corrected value -- matching kerrorbits' phases_Y[(l-1,m)]). */
   double ca1p,ca2p,ca3p,ca4p,ca5p,cb1p,cb2p,cb3p,sigmarp,sigmaip;
   double A0_prev, dA0_prev, d2A0_prev, omg0_prev, domg0_prev;
-  QNMHybridFitCab_A22_lm(kprev, nu, X1, X2, chi1, chi2, Mbh, abh,
+  QNMHybridFitCab_rngv0_lm(kprev, nu, X1, X2, chi1, chi2, Mbh, abh,
                          &ca1p,&ca2p,&ca3p,&ca4p,&ca5p,&cb1p,&cb2p,&cb3p,&sigmarp,&sigmaip,
                          &A0_prev,&dA0_prev,&d2A0_prev,&omg0_prev,&domg0_prev, NULL,NULL,NULL,NULL);
+  /* ca1p..sigmaip: only kprev's point-value target (A0_prev..domg0_prev)
+     is needed here -- its own shape/QNM coefficients aren't (kprev is
+     never itself re-templated by this function, only mixed in via its
+     already-attached array, Yprev_re/Yprev_im). */
+  (void) ca1p; (void) ca2p; (void) ca3p; (void) ca4p; (void) ca5p;
+  (void) cb1p; (void) cb2p; (void) cb3p; (void) sigmarp; (void) sigmaip;
   const double phi0_prev = hlm->phase[kprev][idx];
 
   /* mu coefficients */
   double mu_cross_re, mu_cross_im, mu_diag_re, mu_diag_im, mu_own_re, mu_own_im;
-  A22_mu(m, l, l-1, abh, &mu_cross_re, &mu_cross_im);
-  A22_mu(m, l-1, l-1, abh, &mu_diag_re, &mu_diag_im);
-  A22_mu(m, l, l, abh, &mu_own_re, &mu_own_im);
-  (void) mu_diag_lp_re; (void) mu_diag_lp_im; /* mu_diag recomputed locally, same as caller's own -- kept as a parameter for symmetry with A22_attach_mixed_mode's own signature */
+  rngv0_mu(m, l, l-1, abh, &mu_cross_re, &mu_cross_im);
+  rngv0_mu(m, l-1, l-1, abh, &mu_diag_re, &mu_diag_im);
+  rngv0_mu(m, l, l, abh, &mu_own_re, &mu_own_im);
+  (void) mu_diag_lp_re; (void) mu_diag_lp_im; /* mu_diag recomputed locally, same as caller's own -- kept as a parameter for symmetry with rngv0_attach_mixed_mode's own signature */
   const double mu_diag_abs2 = mu_diag_re*mu_diag_re + mu_diag_im*mu_diag_im;
   const double cPrev_re = (mu_cross_re*mu_diag_re + mu_cross_im*mu_diag_im)/mu_diag_abs2;
   const double cPrev_im = (mu_cross_im*mu_diag_re - mu_cross_re*mu_diag_im)/mu_diag_abs2;
@@ -1331,24 +1649,31 @@ static void A22_attach_mixed_mode_with_target(
   const double c2_im = -inv_muown_re*sin_n + inv_muown_im*cos_n;
 
   double A_S, dA_S, d2A_S, omega_S, phi_S;
-  A22_mix_target_at_point(A0_prev, dA0_prev, d2A0_prev, omg0_prev, domg0_prev, c1_re, c1_im,
+  rngv0_mix_target_at_point(A0_prev, dA0_prev, d2A0_prev, omg0_prev, domg0_prev, c1_re, c1_im,
                           A0_nat,  dA0_nat,  d2A0_nat,  omg0_nat,  domg0_nat,  c2_re, c2_im,
                           &A_S, &dA_S, &d2A_S, &omega_S, &phi_S);
 
   /* S(l,m)'s own template from this properly mixed target, using ITS OWN
-     shape (cA2,cA3,d1f,d2f) and QNM (sigmar,sigmai). */
-  double ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3;
-  A22_build_template_coeffs(A_S, dA_S, d2A_S, sigmar, sigmai, Mbh, omega_S, cA2, cA3, d1f, d2f,
-                            &ca1,&ca2,&ca3,&ca4,&ca5,&cb1,&cb2,&cb3);
+     shape (cA2,cA3,d1f,d2f) and QNM (sigmar,sigmai). rngv0_build_template_
+     coeffs builds a template whose own x=0 equals the given target, and
+     phi0_nat/phi0_prev above are read at idx, so this template's own
+     x=0 means idx, not t0. */
+  double ca1_S,ca2_S,ca3_S,ca4_S,ca5_S,cb1_S,cb2_S,cb3_S;
+  rngv0_build_template_coeffs(A_S, dA_S, d2A_S, sigmar, sigmai, Mbh, omega_S, cA2, cA3, d1f, d2f,
+                            &ca1_S,&ca2_S,&ca3_S,&ca4_S,&ca5_S,&cb1_S,&cb2_S,&cb3_S);
 
-  A22_attach_mixed_mode(k, l, m, abh, Yprev_re, Yprev_im, nring,
+  /* Evaluate relative to the SAME raw, global t0 every other template in
+     this file uses: (3,2)/(4,3) attach at the shared, UNSHIFTED idx
+     (EOBPars->A22_t0_shift only ever moves (2,2)'s own idx_22), so
+     j=idx maps to template-argument x=0 here too. */
+  rngv0_attach_mixed_mode(k, l, m, abh, Yprev_re, Yprev_im, nring,
                         t, ooMbh, t0, idx, size,
-                        ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai,
+                        ca1_S,ca2_S,ca3_S,ca4_S,ca5_S,cb1_S,cb2_S,cb3_S,sigmar,sigmai,
                         phi_S,
                         mu_diag_re, mu_diag_im, hlm);
 }
 
-int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
+int eob_wav_ringdown_rngv0(Dynamics *dyn, Waveform_lm *hlm)
 {
   const double Mbh   = EOBPars->Mbhf;
   const double abh   = EOBPars->abhf;
@@ -1364,48 +1689,45 @@ int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
 
   int mode_supported[KMAX];
   for (int k = 0; k < KMAX; k++) mode_supported[k] = 0;
-  mode_supported[A22_K21] = mode_supported[A22_K22] = mode_supported[A22_K32] =
-    mode_supported[A22_K33] = mode_supported[A22_K43] = mode_supported[A22_K44] =
-    mode_supported[A22_K55] = 1;
+  mode_supported[RNGV0_K21] = mode_supported[RNGV0_K22] = mode_supported[RNGV0_K32] =
+    mode_supported[RNGV0_K33] = mode_supported[RNGV0_K43] = mode_supported[RNGV0_K44] =
+    mode_supported[RNGV0_K55] = 1;
 
   for (int k = 0; k < KMAX; k++) {
     if (hlm->kmask[k] && !mode_supported[k]) {
-      errorexit("eob_wav_ringdown_A22: mode not yet supported by "
-               "ringdown_model=\"A22\" -- only (2,1),(2,2),(3,2),(3,3),(4,3),"
+      errorexit("eob_wav_ringdown_rngv0: mode not yet supported by "
+               "ringdown_model=\"new_A22\" -- only (2,1),(2,2),(3,2),(3,3),(4,3),"
                "(4,4),(5,5) are implemented.\n");
     }
   }
-  if (hlm->kmask[A22_K32] && !hlm->kmask[A22_K22]) {
-    errorexit("eob_wav_ringdown_A22: (3,2) needs (2,2) also active (its "
+  if (hlm->kmask[RNGV0_K32] && !hlm->kmask[RNGV0_K22]) {
+    errorexit("eob_wav_ringdown_rngv0: (3,2) needs (2,2) also active (its "
              "spheroidal-spherical mixing uses the already-attached (2,2) "
              "spherical mode).\n");
   }
-  if (hlm->kmask[A22_K43] && !hlm->kmask[A22_K33]) {
-    errorexit("eob_wav_ringdown_A22: (4,3) needs (3,3) also active (its "
+  if (hlm->kmask[RNGV0_K43] && !hlm->kmask[RNGV0_K33]) {
+    errorexit("eob_wav_ringdown_rngv0: (4,3) needs (3,3) also active (its "
              "spheroidal-spherical mixing uses the already-attached (3,3) "
              "spherical mode).\n");
   }
 
   /* t0, in Mbh units (matching sigma/alpha/ca-cb's own natural scale) --
      SAME anchor for every mode. */
-  const double t0raw = eob_A22_find_t0_raw(dyn, nu, chi1);
+  const double t0raw = eob_rngv0_find_t0_raw(dyn, nu, chi1);
   const double t0 = t0raw * ooMbh;
 
-  /* Attachment index: NEAREST sample to t0 (RAW units) -- SAME for every
-     mode, and CRITICALLY the same "nearest sample" convention (not
-     "first sample at/after") that
-     eob_wav_hlmNQC_find_a1a2a3_mrg_A22's own jmax search uses for this
-     SAME t0 -- verified these two searches, run on hlm's vs hlm_mrg's
-     own (overlapping but separately-allocated) time arrays, can land on
-     samples up to one dt_merger_interp apart if the conventions don't
-     match (a "first at/after" vs "nearest" pick straddling the true t0
-     differently), which showed up as a real (though modest, O(dt))
-     mismatch between the NQC-fit's own matching instant and the
-     ringdown-attach's own instant -- amplified into a large, visible
-     discontinuity for (3,2) specifically, since its spheroidal-spherical
-     mixing makes its amplitude vary rapidly (a real "notch" feature)
-     within just a few M of merger, unlike (2,2)'s comparatively smooth,
-     slowly-varying peak. */
+  /* Attachment index: NEAREST sample to t0raw (RAW units) -- SAME for
+     EVERY mode EXCEPT (2,2): (2,1)/(3,3)/(4,4)/(5,5) (base) and
+     (3,2)/(4,3) (mixed) all attach here, at x=0, regardless of
+     EOBPars->A22_t0_shift. (2,2) attaches SEPARATELY, at its own idx_22
+     below. (3,2)'s mixing target still reads (2,2)'s array (Y22_re/
+     Y22_im, built below) starting at THIS idx: for A22_t0_shift != 0,
+     hlm->ampli/phase[RNGV0_K22] over [idx,idx_22) is (2,2)'s own raw,
+     shifted-target NQC-corrected trajectory (from
+     eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0, already run before this
+     function), not yet overwritten by any ringdown template -- exactly
+     (2,2)'s own natural value there. */
+  const double A22_t0_shift = EOBPars->A22_t0_shift;
   int idx = 0;
   {
     double best = fabs(t[0] - t0raw);
@@ -1416,65 +1738,78 @@ int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
   }
   const int nring = size - idx;
 
-  /* Base ("diagonal", no-mixing) modes: (2,1),(2,2),(3,3),(4,4),(5,5).
-     Closed-form scale+constant-phase-shift attach -- also builds the
-     Y(2,2)/Y(3,3) buffers (3,2)/(4,3) need for their own mixing below. */
-  const int base_modes[5] = {A22_K21, A22_K22, A22_K33, A22_K44, A22_K55};
+  /* Base ("diagonal", no-mixing) modes: (2,1),(3,3),(4,4),(5,5) -- (2,2)
+     is attached separately below, NOT here (see idx_22's own
+     docstring). Closed-form scale+constant-phase-shift attach -- also
+     builds the Y(3,3) buffer (4,3) needs for its own mixing below
+     (Y(2,2) is built separately below too, after (2,2)'s own block). */
+  const int base_modes[4] = {RNGV0_K21, RNGV0_K33, RNGV0_K44, RNGV0_K55};
   double mu_diag_re[KMAX], mu_diag_im[KMAX];
   double *Y22_re = NULL, *Y22_im = NULL, *Y33_re = NULL, *Y33_im = NULL;
-  if (hlm->kmask[A22_K32]) {
+  if (hlm->kmask[RNGV0_K32]) {
     Y22_re = (double*) malloc(nring*sizeof(double));
     Y22_im = (double*) malloc(nring*sizeof(double));
   }
-  if (hlm->kmask[A22_K43]) {
+  if (hlm->kmask[RNGV0_K43]) {
     Y33_re = (double*) malloc(nring*sizeof(double));
     Y33_im = (double*) malloc(nring*sizeof(double));
   }
 
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 4; i++) {
     const int k = base_modes[i];
     if (!hlm->kmask[k]) continue;
 
     double ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai;
-    QNMHybridFitCab_A22_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
+    QNMHybridFitCab_rngv0_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
                            &ca1,&ca2,&ca3,&ca4,&ca5,&cb1,&cb2,&cb3,&sigmar,&sigmai,
                            NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
     const int l = LINDEX[k], m = MINDEX[k];
     double mu_re, mu_im;
-    A22_mu(m, l, l, abh, &mu_re, &mu_im);
+    rngv0_mu(m, l, l, abh, &mu_re, &mu_im);
     mu_diag_re[k] = mu_re; mu_diag_im[k] = mu_im; /* NOT applied below -- see docstring */
 
     double psi[2];
-    eob_wav_ringdown_template_A22(t[idx]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,
+    eob_wav_ringdown_template_rngv0(t[idx]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,
                                   sigmar,sigmai, psi);
-    const double Deltaphi = psi[1] - hlm->phase[k][idx];
+    /* hlm->ampli[k] can be a SIGNED quantity pre-attachment for a
+       subdominant mode -- (A,phi) and (-A,phi+pi) represent the
+       IDENTICAL complex z=A*exp(-i*phi), but the template's own
+       (always positive-leaning) sign written straight into
+       hlm->ampli[k] would silently flip the array's own running sign
+       convention at the join: invisible in z itself, but a downstream
+       consumer treating "ampli" as its own continuous real time series
+       (e.g. interp_uniform_grid, or a plot of A(t)) sees a spurious
+       dip/spike right at attachment. Same fix as rngv0_attach_mixed_
+       mode's own identical case above: pick whichever of the two
+       equivalent (amp,phase) representations continues the sign
+       hlm->ampli[k][idx] already had (read here, before being
+       overwritten below). */
+    const int flip = (psi[0] < 0.0) != (hlm->ampli[k][idx] < 0.0);
+    const double amp_sign  = flip ? -1.0 : 1.0;
+    const double phase_add = flip ? M_PI : 0.0;
+    const double Deltaphi = (psi[1] + phase_add) - hlm->phase[k][idx];
 
     for (int j = idx; j < size; j++) {
-      eob_wav_ringdown_template_A22(t[j]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,
+      eob_wav_ringdown_template_rngv0(t[j]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,
                                     sigmar,sigmai, psi);
-      const double amp_Y   = psi[0];
-      const double phase_Y = psi[1] - Deltaphi;
+      const double amp_Y   = amp_sign * psi[0];
+      const double phase_Y = psi[1] + phase_add - Deltaphi;
       hlm->ampli[k][j] = amp_Y;
       hlm->phase[k][j] = phase_Y;
-      /* Y22/Y33 buffers feeding the (3,2)/(4,3) MIXING below use amp_Y/
-         phase_Y -- the REAL, Deltaphi-corrected phase, physically
-         continuous with the inspiral (matching kerrorbits/ringdown.py's
-         own get_mixed_ringdown_waveform, whose hYlm1m is likewise
-         rotated by phases_Ylm[(l-1,m)], the (l-1,m) mode's own already-
-         tracked inspiral phase, not an arbitrary "phase=0 at t0" gauge)
-         -- NOT the raw psi[1]. A22_attach_mixed_mode's own mu_eff
-         inversion is solved AT idx using whatever gauge Y(l-1,m) is in
-         here, so it reproduces the correct target regardless -- but the
-         SHAPE of the combination away from idx does depend on this
-         choice, and the correct one (matching the reference
-         architecture) is Y(l-1,m)'s own real absolute phase. */
-      if (k == A22_K22 && Y22_re) {
-        const int jj = j - idx;
-        Y22_re[jj] =  amp_Y*cos(phase_Y);
-        Y22_im[jj] = -amp_Y*sin(phase_Y);
-      }
-      if (k == A22_K33 && Y33_re) {
+      /* Y33 buffer feeding (4,3)'s MIXING below uses amp_Y/phase_Y --
+         the REAL, Deltaphi-corrected phase, physically continuous with
+         the inspiral (matching kerrorbits/ringdown.py's own
+         get_mixed_ringdown_waveform, whose hYlm1m is likewise rotated
+         by phases_Ylm[(l-1,m)], the (l-1,m) mode's own already-tracked
+         inspiral phase, not an arbitrary "phase=0 at t0" gauge) -- NOT
+         the raw psi[1]. rngv0_attach_mixed_mode's own mu_eff inversion is
+         solved AT idx using whatever gauge Y(l-1,m) is in here, so it
+         reproduces the correct target regardless -- but the SHAPE of
+         the combination away from idx does depend on this choice, and
+         the correct one (matching the reference architecture) is
+         Y(l-1,m)'s own real absolute phase. */
+      if (k == RNGV0_K33 && Y33_re) {
         const int jj = j - idx;
         Y33_re[jj] =  amp_Y*cos(phase_Y);
         Y33_im[jj] = -amp_Y*sin(phase_Y);
@@ -1482,16 +1817,81 @@ int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
     }
   }
 
-  /* Mixed modes: (3,2) [needs Y22], (4,3) [needs Y33]. */
-  if (hlm->kmask[A22_K32]) {
-    A22_attach_mixed_mode_with_target(A22_K32, 3, 2, A22_K22, nu, X1, X2, chi1, chi2, Mbh, abh,
-                                      Y22_re, Y22_im, nring, t, ooMbh, t0, idx, size,
-                                      mu_diag_re[A22_K22], mu_diag_im[A22_K22], hlm);
+  /* (2,2): attached SEPARATELY from the base_modes loop above, starting
+     only at idx_22 (nearest sample to t0raw+A22_t0_shift*Mbh, clamped
+     against dyn's own extent -- dyn always covers at least as far as
+     any hlm sample, unlike hlm itself after Waveform_lm_push). For j in
+     [idx,idx_22), hlm->ampli/phase[RNGV0_K22] is left exactly as
+     eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0's own (2,2)-specific NQC
+     correction produced it, untouched by any ringdown template -- which
+     is what (3,2)'s mixing needs: Y22_re/Y22_im (built right after this
+     block from hlm->ampli/phase[RNGV0_K22] over [idx,size)) sees (2,2)'s
+     own natural NQC-corrected trajectory up to idx_22 and its attached
+     template from idx_22 on. */
+  if (hlm->kmask[RNGV0_K22]) {
+    double t_attach_22_raw = t0raw;
+    if (A22_t0_shift != 0.0) {
+      t_attach_22_raw = t0raw + A22_t0_shift*Mbh;
+      const double t_attach_max = dyn->time[dyn->size-1];
+      if (t_attach_22_raw > t_attach_max) t_attach_22_raw = t_attach_max;
+    }
+    int idx_22 = 0;
+    {
+      double best = fabs(t[0] - t_attach_22_raw);
+      for (int j = 1; j < size; j++) {
+        const double d = fabs(t[j] - t_attach_22_raw);
+        if (d < best) { best = d; idx_22 = j; }
+      }
+    }
+
+    const int k = RNGV0_K22;
+    double ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai;
+    QNMHybridFitCab_rngv0_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
+                           &ca1,&ca2,&ca3,&ca4,&ca5,&cb1,&cb2,&cb3,&sigmar,&sigmai,
+                           NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+    const int l = LINDEX[k], m = MINDEX[k];
+    double mu_re, mu_im;
+    rngv0_mu(m, l, l, abh, &mu_re, &mu_im);
+    mu_diag_re[k] = mu_re; mu_diag_im[k] = mu_im;
+
+    double psi[2];
+    eob_wav_ringdown_template_rngv0(t[idx_22]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,
+                                  sigmar,sigmai, psi);
+    const int flip = (psi[0] < 0.0) != (hlm->ampli[k][idx_22] < 0.0);
+    const double amp_sign  = flip ? -1.0 : 1.0;
+    const double phase_add = flip ? M_PI : 0.0;
+    const double Deltaphi = (psi[1] + phase_add) - hlm->phase[k][idx_22];
+
+    for (int j = idx_22; j < size; j++) {
+      eob_wav_ringdown_template_rngv0(t[j]*ooMbh - t0, ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,
+                                    sigmar,sigmai, psi);
+      hlm->ampli[k][j] = amp_sign * psi[0];
+      hlm->phase[k][j] = psi[1] + phase_add - Deltaphi;
+    }
   }
-  if (hlm->kmask[A22_K43]) {
-    A22_attach_mixed_mode_with_target(A22_K43, 4, 3, A22_K33, nu, X1, X2, chi1, chi2, Mbh, abh,
+  /* Y22_re/Y22_im: read directly from hlm->ampli/phase[RNGV0_K22] over
+     [idx,size) -- see idx's own docstring above. */
+  if (Y22_re) {
+    for (int j = idx; j < size; j++) {
+      const int jj = j - idx;
+      const double amp_Y   = hlm->ampli[RNGV0_K22][j];
+      const double phase_Y = hlm->phase[RNGV0_K22][j];
+      Y22_re[jj] =  amp_Y*cos(phase_Y);
+      Y22_im[jj] = -amp_Y*sin(phase_Y);
+    }
+  }
+
+  /* Mixed modes: (3,2) [needs Y22], (4,3) [needs Y33]. */
+  if (hlm->kmask[RNGV0_K32]) {
+    rngv0_attach_mixed_mode_with_target(RNGV0_K32, 3, 2, RNGV0_K22, nu, X1, X2, chi1, chi2, Mbh, abh,
+                                      Y22_re, Y22_im, nring, t, ooMbh, t0, idx, size,
+                                      mu_diag_re[RNGV0_K22], mu_diag_im[RNGV0_K22], hlm);
+  }
+  if (hlm->kmask[RNGV0_K43]) {
+    rngv0_attach_mixed_mode_with_target(RNGV0_K43, 4, 3, RNGV0_K33, nu, X1, X2, chi1, chi2, Mbh, abh,
                                       Y33_re, Y33_im, nring, t, ooMbh, t0, idx, size,
-                                      mu_diag_re[A22_K33], mu_diag_im[A22_K33], hlm);
+                                      mu_diag_re[RNGV0_K33], mu_diag_im[RNGV0_K33], hlm);
   }
 
   if (Y22_re) { free(Y22_re); free(Y22_im); }
@@ -1501,7 +1901,7 @@ int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
 }
 
 /**
- * Function: eob_wav_hlmNQC_find_a1a2a3_mrg_A22
+ * Function: eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0
  * -----------------------------------------------
  *   NQC coefficients for the new multi-mode model -- SAME basis-function
  *   / 2x2-linear-solve machinery as eob_wav_hlmNQC_find_a1a2a3_mrg_22,
@@ -1511,17 +1911,17 @@ int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
  *   resulting (ai,bi) are per-mode), but:
  *     - the target point (A0, dA0, omega0, domega0) comes from the SAME
  *       (nu,spin) global-fit surface the ringdown template for that mode
- *       uses (QNMHybridFitCab_A22_lm -- real fit for (2,2)/(3,2),
- *       placeholder 0 for everything else, see this file's own header
- *       comment), NOT eob_nqc_point's separately-calibrated NR fit -- and,
+ *       uses (QNMHybridFitCab_rngv0_lm -- real fit for (2,1)/(2,2)/(3,2)/
+ *       (3,3)/(4,4), placeholder 0 for everything else, see this file's own
+ *       header comment), NOT eob_nqc_point's separately-calibrated NR fit -- and,
  *       since comparable_mass_fitter.py's run_primary_fit_multistart dual-
  *       fit change, is the SPHERICAL basis for EVERY mode (l==m already
  *       was; (3,2)/(4,3) now are too, unlike cAmp/cphf, which stay
- *       spheroidal-basis -- see A22_attach_mixed_mode_with_target's own
+ *       spheroidal-basis -- see rngv0_attach_mixed_mode_with_target's own
  *       docstring), exactly matching what THIS correction needs (it acts
  *       on hlm->ampli/phase[k], the SPHERICAL multipole);
  *     - the matching time is the SAME t0 every mode's ringdown attaches
- *       at (eob_A22_find_t0_raw, called with the FULL dynamics `dyn` here
+ *       at (eob_rngv0_find_t0_raw, called with the FULL dynamics `dyn` here
  *       too, then located within the merger-segment's own, shorter time
  *       array), NOT the old model's own tOmgOrb_pk-DeltaT_nqc point on
  *       dyn_mrg alone;
@@ -1541,41 +1941,41 @@ int eob_wav_ringdown_A22(Dynamics *dyn, Waveform_lm *hlm)
  *   (3,2) DOES get a genuine NQC correction here, on hlm->ampli/phase[k32]
  *   itself, matching kerrorbits/ringdown.py's own get_nqc_multipole
  *   (nqc_point_vals_A22pk, also spherical-basis) -- this is READ AGAIN by
- *   A22_attach_mixed_mode_with_target, but only its resulting PHASE
- *   (hlm->phase[A22_K32][idx], the physically-meaningful absolute phase
+ *   rngv0_attach_mixed_mode_with_target, but only its resulting PHASE
+ *   (hlm->phase[RNGV0_K32][idx], the physically-meaningful absolute phase
  *   of the NQC-corrected signal -- matching kerrorbits' own phases_Y[lm])
  *   -- the VALUE+DERIVATIVE target that function needs is read DIRECTLY
- *   from QNMHybridFitCab_A22_lm(k32,...)'s own output, not by re-reading
- *   hlm->ampli[A22_K32][idx] (see that function's own docstring).
+ *   from QNMHybridFitCab_rngv0_lm(k32,...)'s own output, not by re-reading
+ *   hlm->ampli[RNGV0_K32][idx] (see that function's own docstring).
  *
  *   (4,3) still gets NO NQC correction (ai0=ai1=bi0=bi1=0 identically,
  *   skipped in the loop below): no dedicated fit exists for it yet
- *   (A22_get_fit_set falls back to A22_fit_placeholder for k43) -- its
+ *   (QNMHybridFitCab_rngv0_lm's k43 case is identically 0) -- its
  *   spherical trajectory is simply left as whatever the standard, mode-
  *   independent factorized-resummed PN inspiral-plunge machinery already
- *   gives it, and A22_attach_mixed_mode_with_target's own cA2==0.0
+ *   gives it, and rngv0_attach_mixed_mode_with_target's own cA2==0.0
  *   fallback reads THIS untouched value/phase as Y(4,3)'s own "natural"
  *   target.
  */
-void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg, Waveform_lm *hnqc,
+void eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg, Waveform_lm *hnqc,
                                         Dynamics *dyn, Waveform_lm *hlm)
 {
   int mode_supported[KMAX];
   for (int k = 0; k < KMAX; k++) mode_supported[k] = 0;
-  mode_supported[A22_K21] = mode_supported[A22_K22] = mode_supported[A22_K32] =
-    mode_supported[A22_K33] = mode_supported[A22_K43] = mode_supported[A22_K44] =
-    mode_supported[A22_K55] = 1;
+  mode_supported[RNGV0_K21] = mode_supported[RNGV0_K22] = mode_supported[RNGV0_K32] =
+    mode_supported[RNGV0_K33] = mode_supported[RNGV0_K43] = mode_supported[RNGV0_K44] =
+    mode_supported[RNGV0_K55] = 1;
   for (int k = 0; k < KMAX; k++) {
     if (hlm->kmask[k] && !mode_supported[k]) {
-      errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_A22: mode not yet supported by "
-               "ringdown_model=\"A22\".\n");
+      errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0: mode not yet supported by "
+               "ringdown_model=\"new_A22\".\n");
     }
   }
-  if (hlm->kmask[A22_K32] && !hlm->kmask[A22_K22]) {
-    errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_A22: (3,2) needs (2,2) also active.\n");
+  if (hlm->kmask[RNGV0_K32] && !hlm->kmask[RNGV0_K22]) {
+    errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0: (3,2) needs (2,2) also active.\n");
   }
-  if (hlm->kmask[A22_K43] && !hlm->kmask[A22_K33]) {
-    errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_A22: (4,3) needs (3,3) also active.\n");
+  if (hlm->kmask[RNGV0_K43] && !hlm->kmask[RNGV0_K33]) {
+    errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0: (4,3) needs (3,3) also active.\n");
   }
 
   const double nu    = EOBPars->nu;
@@ -1623,10 +2023,34 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
   D0(d_n4, dt, size, d2_n4);
   D0(d_n5, dt, size, d2_n5);
 
-  /* Matching time: the SAME t0 the ringdown attaches at (full dynamics,
-     RAW units), located within the merger segment's own time array --
-     SAME for every mode. */
-  const double t0 = eob_A22_find_t0_raw(dyn, nu, chi1);
+  /* t0: the template's own x=0 anchor ("A22 peak", where the (nu,spin)
+     fit surfaces below are actually calibrated) -- UNCHANGED by
+     EOBPars->A22_t0_shift, matching eob_wav_ringdown_rngv0's own t0.
+     jmax: the ACTUAL matching time (full dynamics, RAW units) for every
+     mode EXCEPT (2,2), located at t0 itself (x=0) REGARDLESS of
+     A22_t0_shift -- these modes attach at the shared, unshifted idx in
+     eob_wav_ringdown_rngv0 (see that function), so their own NQC target
+     must stay at that same instant.
+     jmax_22: (2,2)'s OWN matching time, shifted from t0 by
+     A22_t0_shift*Mbh (default 0 -> jmax_22 == jmax) -- (2,2) attaches
+     SEPARATELY, at its own idx_22 in eob_wav_ringdown_rngv0, so only ITS
+     OWN target (via
+     eob_wav_ringdown_ADeriv_rngv0 in the per-mode loop below, evaluated
+     at x=A22_t0_shift on (2,2)'s own calibrated template) and gate
+     normalization (see fact_sigmoid_22 below) need to move; every
+     other mode (base or mixed) is entirely unaffected by
+     A22_t0_shift. */
+  const double t0 = eob_rngv0_find_t0_raw(dyn, nu, chi1);
+  const double A22_t0_shift = EOBPars->A22_t0_shift;
+  if (A22_t0_shift > 3.0) {
+    errorexit("eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0: A22_t0_shift > 3 is not "
+             "supported -- the (2,2) (nu,spin) fit surface/template is only "
+             "validated up to x=3 past tmrg_rngv0 (the old model's own "
+             "convention, x=2, is well within this); beyond that the "
+             "shifted target can land in a regime where the analytic "
+             "template extrapolates poorly (amplitude/frequency notch or "
+             "instability).\n");
+  }
   int jmax = 0;
   {
     double best = fabs(t[0]-t0);
@@ -1634,6 +2058,42 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
       double d = fabs(t[j]-t0);
       if (d < best) { best = d; jmax = j; }
     }
+  }
+  int jmax_22 = jmax;
+  if (A22_t0_shift != 0.0 && hlm->kmask[RNGV0_K22]) {
+    const double t_match_22 = t0 + A22_t0_shift*Mbh;
+    double best = fabs(t[0]-t_match_22);
+    jmax_22 = 0;
+    for (int j=1; j<size; j++) {
+      double d = fabs(t[j]-t_match_22);
+      if (d < best) { best = d; jmax_22 = j; }
+    }
+  }
+
+  /* Sigmoid gate switching the NQC correction on near merger -- same
+     role/formula as eob_wav_hlmNQC_find_a1a2a3_mrg_ecc/_HM/_22's own
+     sigmoid (TEOBResumSWaveform.c). ai0..bi1 above are solved from the
+     RAW (ungated) n1/n2/n4/n5 at jmax; "fact" renormalizes so the gate
+     is exactly 1 at jmax, matching the solve. Without this, ai0*n1+
+     ai1*n2 (etc.) applies at full strength from j=0 -- for
+     configurations where ai0/ai1 come out large, n1/n2's natural
+     smallness deep in the inspiral isn't enough to keep the correction
+     negligible there, showing up as a visible ripple in
+     hlm->ampli/phase. */
+  const double alpha_sigmoid = EOBPars->alpha_sigmoid_NQC;
+  const double t0_sigmoid    = t0 - EOBPars->delta_t0_sigmoid_NQC;
+  const double fact_sigmoid  = 1. + exp(-alpha_sigmoid*(t[jmax] - t0_sigmoid));
+  double *gate = (double*) calloc(size, sizeof(double));
+  for (int j=0; j<size; j++) {
+    gate[j] = fact_sigmoid/(1. + exp(-alpha_sigmoid*(t[j] - t0_sigmoid)));
+  }
+  /* (2,2)'s own gate, renormalized to be exactly 1 at jmax_22 (instead
+     of jmax) -- see jmax_22's own docstring above. Identical to `gate`
+     when A22_t0_shift==0 (jmax_22==jmax). */
+  const double fact_sigmoid_22 = 1. + exp(-alpha_sigmoid*(t[jmax_22] - t0_sigmoid));
+  double *gate22 = (double*) calloc(size, sizeof(double));
+  for (int j=0; j<size; j++) {
+    gate22[j] = fact_sigmoid_22/(1. + exp(-alpha_sigmoid*(t[j] - t0_sigmoid)));
   }
 
   /* Per-mode buffers (mode-dependent: phase derivatives, amplitude and
@@ -1647,50 +2107,69 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
   double *p1tmp = (double*) calloc(size, sizeof(double));
   double *p2tmp = (double*) calloc(size, sizeof(double));
 
-  const int all_modes[7] = {A22_K21, A22_K22, A22_K32, A22_K33, A22_K43, A22_K44, A22_K55};
+  const int all_modes[7] = {RNGV0_K21, RNGV0_K22, RNGV0_K32, RNGV0_K33, RNGV0_K43, RNGV0_K44, RNGV0_K55};
   for (int im = 0; im < 7; im++) {
     const int k = all_modes[im];
     if (!hlm->kmask[k]) continue;
 
+    const int is_k22 = (k == RNGV0_K22);
+    const int jmax_k = is_k22 ? jmax_22 : jmax;
+    double *gate_k = is_k22 ? gate22 : gate;
+
     double ai0=0., ai1=0., bi0=0., bi1=0.;
 
     /* (3,2) DOES get a genuine NQC correction here, exactly like (2,2):
-       its own (nu,spin) fit (A0_l3m2/dA0_l3m2/d2A0_l3m2/
-       omg0_l3m2/domg0_l3m2) is real, not placeholder, and (since
+       its own (nu,spin) fit (A0_l3m2_sym/dA0_l3m2_sym/d2A0_l3m2_sym/
+       omg0_l3m2_sym/domg0_l3m2_sym) is real, not placeholder, and (since
        comparable_mass_fitter.py's run_primary_fit_multistart dual-fit
        change) targets the SPHERICAL (3,2) mode -- exactly the basis this
        NQC correction (on
-       hlm->ampli/phase[A22_K32], the SPHERICAL multipole) needs, matching
+       hlm->ampli/phase[RNGV0_K32], the SPHERICAL multipole) needs, matching
        kerrorbits/ringdown.py's own get_nqc_multipole (using
        nqc_point_vals_A22pk, also spherical-basis). This does NOT double
-       up with A22_attach_mixed_mode_with_target's own use of
-       QNMHybridFitCab_A22_lm(k32,...)'s A0/dA0/d2A0/omg0/domg0 output as
+       up with rngv0_attach_mixed_mode_with_target's own use of
+       QNMHybridFitCab_rngv0_lm(k32,...)'s A0/dA0/d2A0/omg0/domg0 output as
        Y(3,2)'s "natural" mixing target -- that target is read DIRECTLY
-       from the fit, not by re-reading hlm->ampli[A22_K32][idx] (which
+       from the fit, not by re-reading hlm->ampli[RNGV0_K32][idx] (which
        this correction also updates, but only its resulting PHASE is
-       still used downstream, via hlm->phase[A22_K32][idx] -- matching
+       still used downstream, via hlm->phase[RNGV0_K32][idx] -- matching
        kerrorbits' own phases_Y[lm] = rm2pi_from_phase(phase of the
        NQC-corrected signal at t_match), which is exactly why this
        correction is needed here, not skippable in favor of the raw
        untouched array).
        (4,3) still gets NO NQC correction (ai0=ai1=bi0=bi1=0 identically,
-       skipped below): no dedicated fit exists for it yet (A22_get_fit_set
-       falls back to A22_fit_placeholder for k43) -- its spherical
-       trajectory is simply left as whatever the standard, mode-
+       skipped below): no dedicated fit exists for it yet
+       (QNMHybridFitCab_rngv0_lm's k43 case is identically 0) -- its
+       spherical trajectory is simply left as whatever the standard, mode-
        independent factorized-resummed PN inspiral-plunge machinery
-       already gives it, and A22_attach_mixed_mode_with_target's own
+       already gives it, and rngv0_attach_mixed_mode_with_target's own
        cA2==0.0 fallback reads THIS untouched value/phase as Y(4,3)'s
        own "natural" target. */
-    if (k != A22_K43) {
+    if (k != RNGV0_K43) {
       D0(hlm_mrg->phase[k], dt, size, omg);
       D0(omg, dt, size, domg);
 
       double ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai;
       double max_A, max_dA, max_d2A, max_omg, max_domg;
-      QNMHybridFitCab_A22_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
+      QNMHybridFitCab_rngv0_lm(k, nu, X1, X2, chi1, chi2, Mbh, abh,
                              &ca1,&ca2,&ca3,&ca4,&ca5,&cb1,&cb2,&cb3,&sigmar,&sigmai,
                              &max_A, &max_dA, &max_d2A, &max_omg, &max_domg,
                              NULL, NULL, NULL, NULL);
+
+      /* max_A/max_dA/max_omg (and max_domg for (2,2)) are ALWAYS
+         replaced below by this mode's own calibrated template,
+         evaluated analytically via eob_wav_ringdown_ADeriv_rngv0 (at
+         x=A22_t0_shift for (2,2), the only mode whose matching point
+         can move; x=0 for every other mode, the same point the fit
+         already targets, so this is a no-op there for A/dA/omg -- they
+         match the fit's x=0 output to machine precision). domg is
+         handled separately, see rngv0_HM_domg_use_fit above. */
+      double Aa,dAa,d2Aa,omga,domga;
+      eob_wav_ringdown_ADeriv_rngv0(is_k22 ? A22_t0_shift : 0.0, Mbh,
+                                  ca1,ca2,ca3,ca4,ca5,cb1,cb2,cb3,sigmar,sigmai,
+                                  &Aa,&dAa,&d2Aa,&omga,&domga);
+      max_A = Aa; max_dA = dAa; max_d2A = d2Aa; max_omg = omga;
+      if (is_k22 || !rngv0_HM_domg_use_fit) max_domg = domga;
 
       double P[2], M[4], oodetM;
 
@@ -1700,18 +2179,18 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
       D0(m12, dt, size, m22);
       D0(p1tmp, dt, size, p2tmp);
 
-      P[0] = max_A  - p1tmp[jmax];
-      P[1] = max_dA - p2tmp[jmax];
-      M[0] = m11[jmax]; M[1] = m12[jmax]; M[2] = m21[jmax]; M[3] = m22[jmax];
+      P[0] = max_A  - p1tmp[jmax_k];
+      P[1] = max_dA - p2tmp[jmax_k];
+      M[0] = m11[jmax_k]; M[1] = m12[jmax_k]; M[2] = m21[jmax_k]; M[3] = m22[jmax_k];
       oodetM = 1.0/(M[0]*M[3]-M[1]*M[2]);
       if (isfinite(oodetM)) {
         ai0 = (M[3]*P[0] - M[1]*P[1])*oodetM;
         ai1 = (M[0]*P[1] - M[2]*P[0])*oodetM;
       }
 
-      P[0] = omg[jmax]  - max_omg;
-      P[1] = domg[jmax] - max_domg;
-      M[0] = d_n4[jmax]; M[1] = d_n5[jmax]; M[2] = d2_n4[jmax]; M[3] = d2_n5[jmax];
+      P[0] = omg[jmax_k]  - max_omg;
+      P[1] = domg[jmax_k] - max_domg;
+      M[0] = d_n4[jmax_k]; M[1] = d_n5[jmax_k]; M[2] = d2_n4[jmax_k]; M[3] = d2_n5[jmax_k];
       oodetM = 1.0/(M[0]*M[3]-M[1]*M[2]);
       if (isfinite(oodetM)) {
         bi0 = (M[3]*P[0] - M[1]*P[1])*oodetM;
@@ -1720,14 +2199,13 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
     }
 
     if (VERBOSE) {
-      printf("NQC coefficients for mode k=%d (A22 model):\n", k);
+      printf("NQC coefficients for mode k=%d (rngv0 model):\n", k);
       PRFORMd("a1",ai0); PRFORMd("a2",ai1);
       PRFORMd("b1",bi0); PRFORMd("b2",bi1);
     }
-
     for (int j=0; j<size; j++) {
-      hnqc->ampli[k][j] = 1. + ai0*n1[j] + ai1*n2[j];
-      hnqc->phase[k][j] =      bi0*n4[j] + bi1*n5[j];
+      hnqc->ampli[k][j] = 1. + gate_k[j]*(ai0*n1[j] + ai1*n2[j]);
+      hnqc->phase[k][j] =      gate_k[j]*(bi0*n4[j] + bi1*n5[j]);
     }
     for (int j=0; j<size; j++) {
       hlm_mrg->ampli[k][j] *= hnqc->ampli[k][j];
@@ -1754,6 +2232,7 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
     double *wf       = dyn->data[EOB_MOMG];
     double *pr_starf = dyn->data[EOB_PRSTAR];
     double *ddotrf   = dyn->data[EOB_DDOTR];
+    const double fact_sigmoid_k = is_k22 ? fact_sigmoid_22 : fact_sigmoid;
     const int fullsize = hlm->size;
     for (int j=0; j<fullsize; j++) {
       const double pr_star2f = SQ(pr_starf[j]);
@@ -1763,14 +2242,16 @@ void eob_wav_hlmNQC_find_a1a2a3_mrg_A22(Dynamics *dyn_mrg, Waveform_lm *hlm_mrg,
       const double n2f = ddotrf[j]/(rf[j]*w2f);
       const double n4f = pr_starf[j]/(rf[j]*wf[j]);
       const double n5f = n4f*r2f*w2f;
-      hlm->ampli[k][j] *= (1. + ai0*n1f + ai1*n2f);
-      hlm->phase[k][j] -= (bi0*n4f + bi1*n5f);
+      const double gatef = fact_sigmoid_k/(1. + exp(-alpha_sigmoid*(hlm->time[j] - t0_sigmoid)));
+      hlm->ampli[k][j] *= (1. + gatef*(ai0*n1f + ai1*n2f));
+      hlm->phase[k][j] -= gatef*(bi0*n4f + bi1*n5f);
     }
     }
   }
 
   free(n1); free(n2); free(n4); free(n5);
   free(d_n4); free(d_n5); free(d2_n4); free(d2_n5);
+  free(gate); free(gate22);
   free(omg); free(domg); free(m11); free(m12); free(m21); free(m22);
   free(p1tmp); free(p2tmp);
 }

@@ -144,8 +144,11 @@ int SetOptionalVariables(PyObject* dict){
   if ( PyDict_GetItemString(dict, "alpha_sigmoid_NQC") != NULL ) { 
     EOBPars->alpha_sigmoid_NQC = PyFloat_AsDouble(PyDict_GetItemString(dict, "alpha_sigmoid_NQC"));
   }  
-  if ( PyDict_GetItemString(dict, "delta_t0_sigmoid_NQC") != NULL ) { 
+  if ( PyDict_GetItemString(dict, "delta_t0_sigmoid_NQC") != NULL ) {
     EOBPars->delta_t0_sigmoid_NQC = PyFloat_AsDouble(PyDict_GetItemString(dict, "delta_t0_sigmoid_NQC"));
+  }
+  if ( PyDict_GetItemString(dict, "A22_t0_shift") != NULL ) {
+    EOBPars->A22_t0_shift = PyFloat_AsDouble(PyDict_GetItemString(dict, "A22_t0_shift"));
   }
   if ( PyDict_GetItemString(dict, "nqc_npars") != NULL ) { 
     EOBPars->nqc_npars = (int) PyLong_AsLong(PyDict_GetItemString(dict, "nqc_npars"));
