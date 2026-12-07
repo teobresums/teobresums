@@ -604,7 +604,7 @@ int eob_set_params(int default_choice, int firstcall)
     }
     if (EOBPars->chi1z > 0.6 || EOBPars->chi1 > 0.6)
       PRWARN("binary LMR: chi1 > 0.6 is outside the tested range");
-    if (EOBPars->ecc > 1e-4) EOBPars->ode_stop_omg_neg = 0;   /* the Omega < 0 stop is for quasi-circular LMR runs only */
+    if (EOBPars->ecc > 1e-4 || EOBPars->r_hyp != 0.) EOBPars->ode_stop_omg_neg = 0;   /* the Omega < 0 stop is for quasi-circular LMR runs only */
   }
 
   /* Check: if in-plane components of spins are < 1e4, then spin aligned, else spin precessing */
@@ -644,7 +644,7 @@ int eob_set_params(int default_choice, int firstcall)
 
   /* the SPA does not fit Dali's adiabatic ICs; quasi-circular LMR runs start from the quasi-circular PA solution */
   if (EOBPars->model == MODEL_DALI && EOBPars->domain == DOMAIN_FD &&
-      !(EOBPars->binary == BINARY_LMR && EOBPars->ecc <= 1e-4 && EOBPars->use_spins != MODE_SPINS_GENERIC)) {
+      !(EOBPars->binary == BINARY_LMR && EOBPars->ecc <= 1e-4 && EOBPars->r_hyp == 0. && EOBPars->use_spins != MODE_SPINS_GENERIC)) {
     PRERR("SPA with model = Dali is currently not available");
     return 1;
   }
@@ -1388,8 +1388,8 @@ int eob_set_params(int default_choice, int firstcall)
     return 1;
   }
 
-  /* Dali uses the eccentric r0, rhs and ICs; LMR only for ecc > 1e-4, quasi-circular LMR runs the circular ones */
-  const int dali_ecc = (EOBPars->model == MODEL_DALI) && (EOBPars->binary != BINARY_LMR || ecc > 1e-4);
+  /* Dali uses the eccentric r0, rhs and ICs; LMR only for ecc > 1e-4 or r_hyp != 0, quasi-circular LMR runs the circular ones */
+  const int dali_ecc = (EOBPars->model == MODEL_DALI) && (EOBPars->binary != BINARY_LMR || ecc > 1e-4 || r_hyp != 0.);
 
   /* Set r0 fun pointer */
   if (dali_ecc) {
