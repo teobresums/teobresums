@@ -1345,8 +1345,8 @@ int eob_set_params(int default_choice, int firstcall)
     return 1;
   }
 
-  /* Dali: eccentric r0, rhs and ICs; quasi-circular LMR runs (ecc <= 1e-4) use the circular ones */
-  const int dali_ecc = (EOBPars->model == MODEL_DALI) && (EOBPars->binary != BINARY_LMR || ecc > 1e-4);
+  /* Dali: eccentric r0, rhs and ICs; quasi-circular LMR runs (ecc <= 1e-4, r_hyp = 0) use the circular ones */
+  const int dali_ecc = (EOBPars->model == MODEL_DALI) && (EOBPars->binary != BINARY_LMR || ecc > 1e-4 || r_hyp != 0.);
 
   /* Set r0 fun pointer */
   if (dali_ecc) {
