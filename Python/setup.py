@@ -25,9 +25,9 @@ eob_sources = ["TEOBResumSWrap.c"]
 
 # Sources
 if not os.path.exists("lib"):
-    os.symlink("../C/src", "lib")
+    os.symlink(r"../C/src", "lib")
 if not os.path.exists("PyREADME.md"):
-    os.symlink("../README.md", "PyREADME.md")
+    os.symlink(r"../README.md", "PyREADME.md")
 
 eob_sources += glob.glob("lib/*.c")
 
@@ -61,12 +61,12 @@ else:
 # Handle user functions state
 if USER_FUNCS:
     macros.append(("USERFUNCS", 1))
-    user_src = "../C/user/TEOBResumSUser.c"
+    user_src = r"../C/user/TEOBResumSUser.c"
     # also include user funcs. This is only for local
     # source compilation
     if os.path.exists(user_src):
         eob_sources.append(user_src)
-        incdirs.append("../C/user")
+        incdirs.append(r"../C/user")
 
 # Libraries
 libs = ["gsl", "gslcblas", "m"]

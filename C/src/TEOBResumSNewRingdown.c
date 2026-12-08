@@ -126,14 +126,14 @@ static double domg0_l2m1_sym(double nu, double S_hat) {
 
 /* === BEGIN symbolic_fit: cAmp_l2m1_0 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cAmp[(2,1)][0]
-   form: nu<=^2, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=-1.026e+00)
-   command: python symbolic_fit.py --quantity cAmp[(2,1)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.01 --dump_json global/gfits.json --dump_expr global/l2m1.c --exclude_flagged
-   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+   form: nu<=^2, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=-1.027e+00)
+   command: python symbolic_fit.py --quantity cAmp[(2,1)][0] --json primary/sxs_A22_v2_7modes_constrained_dx.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.01 --dump_json global/gfits.json --dump_expr global/l2m1.c --exclude_flagged
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
 static double cAmp_l2m1_0_sym(double nu, double chi_eff) {
     double chi_eff2 = chi_eff*chi_eff;
     double chi_eff3 = chi_eff2*chi_eff;
     double nu2 = nu*nu;
-    return 4.4738111396345266*chi_eff*nu - 14.280155938085855*chi_eff*nu2 - 0.7311170906108081*chi_eff + 5.6028173050598049*chi_eff2*nu - 0.94817149427935921*chi_eff2 + 0.38507376964400675*chi_eff3 + 10.19266222387613*nu2 - 1.0261184828269041;
+    return 4.7861280675438991*chi_eff*nu - 16.563362825950431*chi_eff*nu2 - 0.72438226832210373*chi_eff + 5.0604372708611232*chi_eff2*nu - 0.89550554243440905*chi_eff2 + 0.33559982914166442*chi_eff3 + 9.542679433160167*nu2 - 1.0266521004993898;
 }
 /* === END symbolic_fit: cAmp_l2m1_0 === */
 
@@ -221,29 +221,29 @@ static double domg0_l2m2_sym(double S_hat, double nu) {
 
 /* === BEGIN symbolic_fit: cAmp_l2m2_0 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cAmp[(2,2)][0]
-   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=8.004e-02)
-   command: python symbolic_fit.py --quantity cAmp[(2,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
-   git commit: fc355333fa1e4fe987256a371236da461802d6ef */
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=8.008e-02)
+   command: python symbolic_fit.py --quantity cAmp[(2,2)][0] --json primary/sxs_A22_v2_7modes_constrained_dx.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --degree 3 --max_power S_hat=3 --plot_slice --slice_show_1d --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
 static double cAmp_l2m2_0_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return -0.029373256962455154*S_hat*nu - 0.32687375426717719*S_hat*nu2 - 0.0086557138281421579*S_hat - 0.11015522940846775*S_hat2*nu - 0.0073492024600174382*S_hat2 - 0.021995221540226609*S_hat3 + 0.014755119094307422*nu - 0.078847769008834251*nu2 - 0.12347263018164835*nu3 + 0.08003759058203759;
+    return -0.032476268333592864*S_hat*nu - 0.3078894650731942*S_hat*nu2 - 0.0086740889508261521*S_hat - 0.10630281017890043*S_hat2*nu - 0.0077723342887431896*S_hat2 - 0.021615343652653385*S_hat3 + 0.016361717419800807*nu - 0.075869181810803113*nu2 - 0.038976785035933166*nu3 + 0.080081102293565964;
 }
 /* === END symbolic_fit: cAmp_l2m2_0 === */
 
 /* === BEGIN symbolic_fit: cAmp_l2m2_1 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cAmp[(2,2)][1]
-   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-6.570e-01)
-   command: python symbolic_fit.py --quantity cAmp[(2,2)][1] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l2m2.c
-   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-6.569e-01)
+   command: python symbolic_fit.py --quantity cAmp[(2,2)][1] --json primary/sxs_A22_v2_7modes_constrained_dx.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --degree 3 --max_power S_hat=3 --plot_slice --slice_show_1d --dump_json global/gfits.json --dump_expr global/l2m2.c
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
 static double cAmp_l2m2_1_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 2.6421612140568955*S_hat*nu - 8.4147732299765181*S_hat*nu2 - 0.41614966008239274*S_hat + 1.4897772589007068*S_hat2*nu - 0.41067130394540402*S_hat2 - 0.2002680245146162*S_hat3 + 1.3589855680680956*nu - 6.6268144336742356*nu2 + 17.172046203375395*nu3 - 0.65704150680975193;
+    return 2.6511161596140513*S_hat*nu - 8.2427480149534276*S_hat*nu2 - 0.4171430677303587*S_hat + 1.535153001372038*S_hat2*nu - 0.41207299620379395*S_hat2 - 0.19658062634048398*S_hat3 + 1.3662408797997825*nu - 6.6332319019183146*nu2 + 17.333915570582143*nu3 - 0.65692377682824321;
 }
 /* === END symbolic_fit: cAmp_l2m2_1 === */
 
@@ -381,15 +381,15 @@ static double domg0_l3m2_sym(double S_hat, double nu) {
 
 /* === BEGIN symbolic_fit: cAmp_l3m2_0 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=3, quantity=cAmp[(3,2)][0]
-   form: nu<=^3, S_hat<=^3, 7 term(s) -- n_pars=7 (+ intercept=-1.034e+00)
-   command: python symbolic_fit.py --quantity cAmp[(3,2)][0] --json primary/sxs_A22_v2_5modes.json --features nu S_hat --degree 3 --max_power S_hat=3 --dump_json global/gfits.json --dump_expr global/l3m2.c
-   git commit: 959e7328c5779be24aab931ac92fd6129a8a5499 */
+   form: nu<=^3, S_hat<=^3, 9 term(s) -- n_pars=9 (+ intercept=-1.083e+00)
+   command: python symbolic_fit.py --quantity cAmp[(3,2)][0] --json primary/sxs_A22_v2_7modes_constrained_dx.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --degree 3 --max_power S_hat=3 --plot_slice --slice_show_1d --dump_json global/gfits.json --dump_expr global/l3m2.c
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
 static double cAmp_l3m2_0_sym(double S_hat, double nu) {
     double S_hat2 = S_hat*S_hat;
     double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
     double nu3 = nu2*nu;
-    return 1.0164522262488793*S_hat*nu - 0.45367212671294177*S_hat - 0.20384560903914789*S_hat2*nu - 0.86952076812935852*S_hat3 + 3.1845672518708517*nu + 11.967130086057789*nu2 - 38.521840094388708*nu3 - 1.0342073506103313;
+    return 2.826090854610968*S_hat*nu - 9.6278315994569503*S_hat*nu2 - 0.51031845265622922*S_hat - 3.2323377018614812*S_hat2*nu + 0.40871686139002289*S_hat2 - 0.97291942852033031*S_hat3 + 3.5494992082499319*nu + 10.338755856872325*nu2 - 37.289419420376397*nu3 - 1.0826568763982063;
 }
 /* === END symbolic_fit: cAmp_l3m2_0 === */
 
@@ -482,14 +482,15 @@ static double domg0_l3m3_sym(double nu, double S_hat) {
 
 /* === BEGIN symbolic_fit: cAmp_l3m3_0 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cAmp[(3,3)][0]
-   form: nu<=^2, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=-9.353e-01)
-   command: python symbolic_fit.py --quantity cAmp[(3,3)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.01 --dump_json global/gfits.json --dump_expr global/l3m3.c --exclude_flagged
-   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
+   form: nu<=^3, chi_eff<=^3, 7 term(s) -- n_pars=7 (+ intercept=-9.380e-01)
+   command: python symbolic_fit.py --quantity cAmp[(3,3)][0] --json primary/sxs_A22_v2_7modes_constrained_dx.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.01 --dump_json global/gfits.json --dump_expr global/l3m3.c --exclude_flagged
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
 static double cAmp_l3m3_0_sym(double nu, double chi_eff) {
     double chi_eff2 = chi_eff*chi_eff;
     double chi_eff3 = chi_eff2*chi_eff;
     double nu2 = nu*nu;
-    return 4.2669000921827687*chi_eff*nu - 1.8729326968322655*chi_eff + 2.7281721671060501*chi_eff2*nu - 0.46813981558013706*chi_eff2 + 0.7592508926264282*chi_eff3 + 2.4463788701437124*nu - 10.226900619682981*nu2 - 0.93530012149583508;
+    double nu3 = nu2*nu;
+    return 4.2948983521605815*chi_eff*nu - 1.8700017214472271*chi_eff + 2.3237739780026172*chi_eff2*nu - 0.38239105251624617*chi_eff2 + 0.79598259039823027*chi_eff3 + 1.3567729737353242*nu - 25.684173647551351*nu3 - 0.938036909478974;
 }
 /* === END symbolic_fit: cAmp_l3m3_0 === */
 
@@ -576,17 +577,34 @@ static double domg0_l4m4_sym(double nu, double S_hat) {
 /* === END symbolic_fit: domg0_l4m4 === */
 
 /* === BEGIN symbolic_fit: cAmp_l4m4_0 === */
-/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cAmp[(4,4)][0]
-   form: nu<=^2, chi_eff<=^3, 8 term(s) -- n_pars=8 (+ intercept=-1.095e+00)
-   command: python symbolic_fit.py --quantity cAmp[(4,4)][0] --json primary/sxs_A22_v2_7modes_constrained.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu chi_eff --selection exhaustive --plot_slice --z_max -0.7 --dump_json global/gfits.json --dump_expr global/l4m4.c --exclude_flagged
-   git commit: 3566bac08cc8d489f70d4895052d48a99b6a2c63 */
-static double cAmp_l4m4_0_sym(double nu, double chi_eff) {
-    double chi_eff2 = chi_eff*chi_eff;
-    double chi_eff3 = chi_eff2*chi_eff;
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=cAmp[(4,4)][0]
+   form: nu<=^4, S_hat<=^3, 12 term(s) -- n_pars=12 (+ intercept=8.731e-02)
+   command: python symbolic_fit.py --quantity cAmp[(4,4)][0] --json primary/sxs_A22_v2_7modes_constrained_dx_44A2.json --plot_err --testmass_min_spin -0.51 --testmass_max_spin 0.71 --features nu S_hat --degree 4 --max_power S_hat=3 --plot_slice --slice_show_1d --exclude_flagged --z_min -0.05 --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
+static double cAmp_l4m4_0_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
     double nu2 = nu*nu;
-    return 7.7438146550185749*chi_eff*nu - 16.484393711524095*chi_eff*nu2 - 0.86004896050864499*chi_eff + 3.9675792248565527*chi_eff2*nu - 0.96070955650045831*chi_eff2 - 0.24671757865303082*chi_eff3 + 3.9206133380852344*nu - 18.249504748562334*nu2 - 1.0954551595397009;
+    double nu3 = nu2*nu;
+    double nu4 = nu3*nu;
+    return -0.25611032139561124*S_hat*nu + 0.47788966764634655*S_hat*nu2 + 0.91968754716626966*S_hat*nu3 - 0.0048026643047591727*S_hat - 0.46412251789386871*S_hat2*nu + 1.5239138506072194*S_hat2*nu2 - 0.035175145378365663*S_hat3*nu - 0.022416954365417213*S_hat3 + 0.29352895720277056*nu - 6.5234633056353992*nu2 + 52.359705284079972*nu3 - 123.41377892424252*nu4 + 0.087307771481732827;
 }
 /* === END symbolic_fit: cAmp_l4m4_0 === */
+
+/* === BEGIN symbolic_fit: cAmp_l4m4_1 === */
+/* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'S_hat'], degree=4, quantity=cAmp[(4,4)][1]
+   form: nu<=^3, S_hat<=^4, 13 term(s) -- n_pars=13 (+ intercept=-8.728e-01)
+   command: python symbolic_fit.py --quantity cAmp[(4,4)][1] --json primary/sxs_A22_v2_7modes_constrained_dx_44A2.json --plot_err --testmass_min_spin -0.81 --testmass_max_spin 0.71 --features nu S_hat --degree 4 --max_power S_hat=4 nu=3 --plot_slice --slice_show_1d --exclude_flagged --dump_json global/gfits.json --dump_expr global/l4m4.c
+   git commit: 2d979bc8d916112e7b4d20fd52438f25e97e122e (dirty working tree) */
+static double cAmp_l4m4_1_sym(double nu, double S_hat) {
+    double S_hat2 = S_hat*S_hat;
+    double S_hat3 = S_hat2*S_hat;
+    double S_hat4 = S_hat3*S_hat;
+    double nu2 = nu*nu;
+    double nu3 = nu2*nu;
+    return -9.1149765408860155*S_hat*nu + 211.04989643259489*S_hat*nu2 - 701.99726123646178*S_hat*nu3 - 0.46476297831961993*S_hat + 3.5550366255997861*S_hat2*nu - 17.721796956927786*S_hat2*nu2 + 0.37879800528051211*S_hat2 - 2.8436322623062282*S_hat3*nu - 0.6529791575315248*S_hat3 - 1.5093205750124796*S_hat4 - 0.096069324508374604*nu + 34.542119444007035*nu2 - 158.76153372218656*nu3 - 0.87276780188956626;
+}
+/* === END symbolic_fit: cAmp_l4m4_1 === */
 
 /* === BEGIN symbolic_fit: cphf_l4m4_0 === */
 /* symbolic_fit.py -- RFE-selected polynomial, features=['nu', 'chi_eff'], degree=3, quantity=cphf[(4,4)][0]
@@ -706,8 +724,8 @@ static void rngv0_mu(int m, int l, int lp, double af, double *mu_re, double *mu_
  *  'ext_tanhcosh_A2' template exactly:
  *    y(x) = ca1*tanh(ca2 x+ca3) + ca4 + ca5/cosh(ca2 x+ca3)
  *  matching A0, dA0, d2A0 at x=0 by construction (ca2,ca3 are the two
- *  free/fitted shape coefficients) -- UNLESS the mode is (2,1)/(3,2)/
- *  (3,3)/(4,4), in which case cA2 is instead fixed analytically at
+ *  free/fitted shape coefficients, as for (2,2) and (4,4)) -- UNLESS the
+ *  mode is (2,1)/(3,2)/(3,3), in which case cA2 is instead fixed analytically at
  *  0.5*alpha21_k and cA3 is the mode's sole fitted shape coefficient
  *  ('ext_tanhcosh_A1'); the algebra is identical either way, only which
  *  of cA2/cA3 is "the fit" differs. Guarded against cA2==0 (the
@@ -765,6 +783,12 @@ static void rngv0_mu(int m, int l, int lp, double af, double *mu_re, double *mu_
  *   own natural spherical inspiral value -- see rngv0_mix_target_at_point).
  *   See QNMHybridFitCab_rngv0_lm's own docstring for the ext_tanhcosh_A2/
  *   ext_ph2 formulas and the cA2==0/d1f==0||d2f==0 (placeholder) guards.
+ *
+ *   Units: A0/dA0/d2A0/omg0 are d/dt values (t in units of M); the
+ *   template coefficients are in x = t/Mbh - t0. dA0/d2A0 are converted
+ *   to d/dx inside (factors Mbh, Mbh^2) and omg0 via delta_omg0 =
+ *   omega1 - Mbh*omg0, so at x=0 the template has A=A0, dA/dt=dA0,
+ *   d2A/dt2=d2A0 (see eob_wav_ringdown_ADeriv_rngv0 for the inverse).
  */
 static void rngv0_build_template_coeffs(double A0, double dA0, double d2A0,
                                       double alpha1, double omega1, double Mbh, double omg0,
@@ -782,8 +806,15 @@ static void rngv0_build_template_coeffs(double A0, double dA0, double d2A0,
     const double t3   = tanh(cA3);
     const double s2c3 = sinh(2.*cA3);
     const double c2c3 = cosh(2.*cA3);
-    const double Aa   = A0*alpha1 + dA0;
-    const double Ab   = A0*alpha1*alpha1 + d2A0 + 2.*alpha1*dA0;
+    /* dA0/d2A0 are d/dt (t in units of M, as measured by the Python
+       PrimaryFit and globally fit that way); the template lives in
+       x = t/Mbh - t0, so convert: dA/dx = Mbh*dA0, d2A/dx2 = Mbh^2*d2A0.
+       Requires cA2/cA3 fitted in the same convention (Python fits tagged
+       template_derivs='dx'). */
+    const double dA0x  = Mbh*dA0;
+    const double d2A0x = Mbh*Mbh*d2A0;
+    const double Aa   = A0*alpha1 + dA0x;
+    const double Ab   = A0*alpha1*alpha1 + d2A0x + 2.*alpha1*dA0x;
     *ca1 = -0.5/SQ(cA2) * ( cA2*Aa*(c2c3-3.) + Ab*s2c3 );
     *ca4 = A0 + Ab*SQ(c3)/SQ(cA2) + Aa*c3*s3/cA2;
     *ca5 = -c3/SQ(cA2) * ( Ab + 2.*cA2*Aa*t3 );
@@ -874,8 +905,8 @@ void QNMHybridFitCab_rngv0_lm(int k, double nu, double X1, double X2, double chi
        chi_A=0.5(chi1-chi2) -- comparable_mass_fitter.py's
        compute_spin_variables), an EVEN (swap-invariant) spin
        combination, NOT chi21A/chiSdeltaA-like. d2A0 takes plain
-       (nu, S_hat) (SAME Shat local), same as omg0/domg0; cAmp0/cphf0
-       plain (nu, chi_eff=a0). */
+       (nu, S_hat) (SAME Shat local), same as omg0/domg0, and so do
+       cAmp0/cAmp1; cphf0 plain (nu, chi_eff=a0). */
     const double chi_S   = 0.5*(chi1 + chi2);
     const double chi_A   = 0.5*(chi1 - chi2);
     const double chi44A  = (1. - 5.*nu)*chi_S + chi_A*X12;
@@ -884,8 +915,13 @@ void QNMHybridFitCab_rngv0_lm(int k, double nu, double X1, double X2, double chi
     d2A0  = d2A0_l4m4_sym(nu, Shat);
     omg0  = omg0_l4m4_sym(nu, Shat);
     domg0 = domg0_l4m4_sym(nu, Shat);
-    cA2   = 0.5*alpha21_k;
-    cA3   = cAmp_l4m4_0_sym(nu, a0);
+    /* amplitude: 2-parameter ext_tanhcosh_A2 (cA2, cA3 both fitted, in
+       (nu, S_hat)), same template as (2,2) -- the 1-parameter version
+       (cA2 fixed at 0.5*alpha21_k) fit the NR (4,4) much worse once the
+       d/dt -> d/dx convention was fixed (2026-12-08). Phase unchanged
+       (ext_ph1_a21: d1f fixed, d2f fitted). */
+    cA2   = cAmp_l4m4_0_sym(nu, Shat);
+    cA3   = cAmp_l4m4_1_sym(nu, Shat);
     d1f   = alpha21_k;
     d2f   = cphf_l4m4_0_sym(nu, a0);
   } else if (k == k33) {
@@ -921,19 +957,38 @@ void QNMHybridFitCab_rngv0_lm(int k, double nu, double X1, double X2, double chi
     const double chi_A  = 0.5*(chi1 - chi2);
     const double chi21A = chi_S/(1. - 1.3*nu)*X12 + chi_A;
     const double chi21D = chi_S/(1. - 2.0*nu)*X12 + chi_A;
-    A0    = A0_l2m1_sym(nu, chi21A, X12);
-    dA0   = dA0_l2m1_sym(nu, chi21D, X12);
-    d2A0  = d2A0_l2m1_sym(nu, chi21D, X12);
+    /* CLAMP (2026-12-08): outside the NR/test-mass training data the
+       (2,1) amplitude fits extrapolate to a template whose amplitude
+       crosses ZERO after attachment (|h21| < 0, down to -1.3*A0) -- at
+       small nu (q >~ 15) with high positive spins (chi_eff >~ 0.8). The
+       training data only reach chi ~ 0.70 at nu -> 0 (test-mass spins
+       used in the fits: [-0.51, 0.71]) and ~0.97 at nu = 0.25, roughly
+       linearly in between, so the spin arguments of the AMPLITUDE fits
+       (A0, dA0, d2A0, cAmp) are capped at that upper envelope:
+         chi_max(nu) = 0.70 + 0.27*nu/0.25 = 0.70 + 1.08*nu.
+       Checked on a (q in [1,1000], chi1,chi2 in [-0.99,0.99]) grid: removes
+       every negative-amplitude point (187 -> 0) and changes none of the
+       training configurations. Phase/frequency fits (omg0, domg0, cphf)
+       are left unclamped (no problem found there). See
+       eob_ringdown/py/generic_q/history/ (2026-12-08 notes). */
+    const double chi21_max = 0.70 + 1.08*nu;
+    const double chi21A_c  = MIN(chi21A, chi21_max);
+    const double chi21D_c  = MIN(chi21D, chi21_max);
+    const double a0_21c    = MIN(a0,     chi21_max);
+    A0    = A0_l2m1_sym(nu, chi21A_c, X12);
+    dA0   = dA0_l2m1_sym(nu, chi21D_c, X12);
+    d2A0  = d2A0_l2m1_sym(nu, chi21D_c, X12);
     omg0  = omg0_l2m1_sym(nu, Shat);
     domg0 = domg0_l2m1_sym(nu, Shat);
     cA2   = 0.5*alpha21_k;
-    cA3   = cAmp_l2m1_0_sym(nu, a0);
+    cA3   = cAmp_l2m1_0_sym(nu, a0_21c);
     d1f   = alpha21_k;
     d2f   = cphf_l2m1_0_sym(nu, a0);
   } else if (k == k22) {
     /* (2,2) is the only mode with a real, independently-fit cA2/cA3
-       (cAmp0/cAmp1) AND d1f/d2f (cphf0/cphf1) pair -- every other mode
-       above/below fixes one of each analytically at alpha21_k. */
+       (cAmp0/cAmp1) AND d1f/d2f (cphf0/cphf1) pair. (4,4) also fits both
+       cA2/cA3 but fixes d1f; every other mode fixes one of each
+       analytically at alpha21_k. */
     A0    = A0_l2m2_sym(Shat, nu);
     dA0   = dA0_l2m2_sym(Shat, nu);
     d2A0  = d2A0_l2m2_sym(Shat, nu);
@@ -1025,10 +1080,9 @@ void eob_wav_ringdown_template_rngv0(double x,
  *   (has the extra ca5/cosh(z) term postpeak's plain tanh doesn't) and
  *   its phase ansatz with only cb1,cb2,cb3 (postpeak's more general
  *   c1phi..c4phi with c4phi==0).
- *   Used both by the direct base-mode NQC target (this file's own
- *   eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0) and, via d2A, by the mixed-mode
- *   ((3,2)/(4,3)) target inversion (rngv0_attach_mixed_mode_with_target's
- *   own A0_nat/A0_prev etc.), which needs d2A0 too.
+ *   Used by the direct base-mode NQC target (this file's own
+ *   eob_wav_hlmNQC_find_a1a2a3_mrg_rngv0); the mixed-mode target reads
+ *   the fit outputs directly instead.
  *
  *   Amplitude: z=ca2*x+ca3, amp=ca1*tanh(z)+ca4+ca5/cosh(z),
  *   A(x)=amp*exp(-sigmar*x).
@@ -1048,7 +1102,7 @@ void eob_wav_ringdown_template_rngv0(double x,
  *   drops out of the derivative), d(psi[1])/dx =
  *   sigmai - cb1*cb2*u/(1+u); d2(psi[1])/dx2 = cb1*cb2^2*u/(1+u)^2.
  *
- *   Mbh (final BH mass) unit conversion, omg/domg ONLY: x is Mbh-scaled
+ *   Mbh (final BH mass) unit conversion: x is Mbh-scaled
  *   (x = t_raw*ooMbh - t0), so d(psi[1])/dx above is a Mbh-scaled
  *   frequency (matching sigmai's own Mbh-scaled convention), NOT the
  *   RAW d(phase)/dt_raw that omg0/domg0 (QNMHybridFitCab_rngv0_lm's own
@@ -1063,10 +1117,11 @@ void eob_wav_ringdown_template_rngv0(double x,
  *   QNMHybridFitCab_rngv0_lm's own omg0_out exactly at x=0. domg does NOT:
  *   a genuine ~5-10% residual (for (2,2); larger for some higher modes)
  *   from how d1f/d2f were themselves fit on the Python side, not a
- *   units bug -- see rngv0_HM_domg_use_fit. A/dA/d2A need no such
- *   conversion: rngv0_build_template_coeffs's amplitude branch
- *   (ca1/ca4/ca5) has no Mbh dependence anywhere, unlike its phase
- *   branch's explicit delta_omg0=omega1-Mbh*omg0.
+ *   units bug -- see rngv0_HM_domg_use_fit. dA/d2A get the same chain
+ *   rule (1/Mbh, 1/Mbh^2), since the NQC solve compares them with the
+ *   raw d/dt of the EOB amplitude. Together with
+ *   rngv0_build_template_coeffs (which builds ca1/ca4/ca5 from
+ *   Mbh*dA0, Mbh^2*d2A0), dA/d2A at x=0 return exactly dA0/d2A0.
  */
 void eob_wav_ringdown_ADeriv_rngv0(double x, double Mbh,
                                  double ca1, double ca2, double ca3, double ca4, double ca5,
@@ -1085,8 +1140,10 @@ void eob_wav_ringdown_ADeriv_rngv0(double x, double Mbh,
   const double d2amp_dx2 = ca2*ca2*d2amp_dz2;
   const double e = exp(-sigmar*x);
   *A   = amp * e;
-  *dA  = e * (damp_dx - sigmar*amp);
-  *d2A = e * (d2amp_dx2 - 2.*sigmar*damp_dx + sigmar*sigmar*amp);
+  /* d/dx -> d/dt (t in units of M): one factor 1/Mbh per derivative,
+     same as omg/domg below. */
+  *dA  = e * (damp_dx - sigmar*amp) / Mbh;
+  *d2A = e * (d2amp_dx2 - 2.*sigmar*damp_dx + sigmar*sigmar*amp) / (Mbh*Mbh);
 
   const double u = cb3*exp(-cb2*x);
   *omg  = (sigmai - cb1*cb2*u/(1.+u)) / Mbh;
