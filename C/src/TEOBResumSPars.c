@@ -44,6 +44,7 @@ void (*eob_wav_hlmNewt)();
 void (*eob_wav_hlm)();
 void (*eob_wav_flm)();
 void (*eob_wav_flm_s)();
+double (*eob_flx_HorizonFlux_s)();
 void (*eob_wav_deltalm)();
 void (*eob_wav_hlmNQC_find_a1a2a3)();
 void (*eob_wav_hlmNQC_find_a1a2a3_mrg)();
@@ -251,6 +252,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
 
   eobp->centrifugal_radius=CENTRAD_NLO; // {LO, NLO, NNLO, NNLOS4, NOSPIN, NOTIDES}
   eobp->use_flm=USEFLM_HM; // "SSLO", "SSNLO", "HM"
+  eobp->use_flm_h=USEFLM_H_LO; // "LO", "HM"
   
   eobp->compute_LR=0; // calculate LR ?
   eobp->compute_LSO=0; // calculate LSO ?
@@ -467,6 +469,23 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
     eobp->use_tidal                 = TIDES_TEOBRESUM;
     eobp->use_tidal_gravitomagnetic = TIDES_GM_OFF;//TIDES_GM_PN;
     eobp->use_lambda234_fits        = Lambda234_fits_YAGI13;
+  } else if (binary == BINARY_LMR) {
+
+    /* Large-mass-ratio BBH, model of arXiv:2611.32840 (no NR calibration) */
+    eobp->binary                    = BINARY_LMR;
+    eobp->use_tidal                 = TIDES_OFF;
+    eobp->use_tidal_gravitomagnetic = TIDES_GM_OFF;
+    eobp->nqc                       = NQC_MANUAL;
+    eobp->nqc_coefs_hlm             = NQC_HLM_COMPUTE;
+    eobp->nqc_coefs_flx             = NQC_FLX_NONE;
+    eobp->use_flm                   = USEFLM_22PN;
+    eobp->use_flm_h                 = USEFLM_H_HM;
+    eobp->use_a6c_fits              = a6c_fits_NO;
+    eobp->use_cN3LO_fits            = cN3LO_fits_NO;
+    eobp->A_pot                     = A_6p5PNP16;
+    eobp->a6c                       = -134.07179509567553066; /* a6c1SF = -1066621/1575 + 246367/3072 pi^2 - 31736/105 ln2 - 14008/105 gamma_E + 243/7 ln3 */
+    eobp->D_pot                     = D_5PNP32_newlogs_lmr;
+    eobp->Q_pot                     = Q_5PNfull;
   }
   else errorexit("Unknown default binary parameter choice.");
 
@@ -538,6 +557,29 @@ int eob_set_params(int default_choice, int firstcall)
     if(VERBOSE) printf("WARNING: manually fixing q = 1\n");
     q          = 1.;
     EOBPars->q = 1.;
+  }
+
+  /* LMR binary: q > 10, Dali, no tides, no spins */
+  if (EOBPars->binary == BINARY_LMR) {
+    if (q <= 10.) {
+      PRERRF("binary LMR needs q > 10 (q = %g)", q);
+      return 1;
+    }
+    if (EOBPars->model != MODEL_DALI) {
+      PRERR("binary LMR is only available with model Dali");
+      return 1;
+    }
+    if (EOBPars->LambdaAl2 != 0. || EOBPars->LambdaBl2 != 0.) {
+      PRERR("binary LMR is a BBH: LambdaAl2 and LambdaBl2 must be 0");
+      return 1;
+    }
+    /* Temporary: nonspinning only, until the LMR spin sector is ported */
+    if (EOBPars->chi1  != 0. || EOBPars->chi2  != 0. ||
+        EOBPars->chi1x != 0. || EOBPars->chi1y != 0. || EOBPars->chi1z != 0. ||
+        EOBPars->chi2x != 0. || EOBPars->chi2y != 0. || EOBPars->chi2z != 0.) {
+      PRERR("binary LMR is currently nonspinning only: all spin components must be 0");
+      return 1;
+    }
   }
 
   /* Check: if in-plane components of spins are < 1e4, then spin aligned, else spin precessing */
@@ -812,7 +854,7 @@ int eob_set_params(int default_choice, int firstcall)
   
   /** Set more as needed ... */
 
-  EOBPars->a6c = 0.;
+  /* a6c comes from the defaults or the user; the fits below overwrite it */
   switch(EOBPars->use_a6c_fits)
   {
     case(a6c_fits_P33_newlogs):
@@ -1152,6 +1194,14 @@ int eob_set_params(int default_choice, int firstcall)
     eob_wav_ringdown = &eob_wav_ringdown_HM; 
     eob_flx_Fr       = &eob_flx_Fr_ecc_next;
   }
+  else if (EOBPars->use_flm == USEFLM_22PN) {
+    eob_wav_hlmNewt  = &eob_wav_hlmNewt_HM;
+    eob_wav_flm      = &eob_wav_flm_22PN;
+    eob_wav_flm_s    = &eob_wav_flm_s_HM;
+    eob_wav_deltalm  = &eob_wav_deltalm_HM;
+    eob_wav_ringdown = &eob_wav_ringdown_HM;
+    eob_flx_Fr       = &eob_flx_Fr_ecc_next;
+  }
   else if (EOBPars->use_flm == USEFLM_HM_4PN22) {
     eob_wav_hlmNewt  = &eob_wav_hlmNewt_HM;
     eob_wav_flm      = &eob_wav_flm_HM_4PN22;
@@ -1223,6 +1273,16 @@ int eob_set_params(int default_choice, int firstcall)
     eob_nqc_deltat_lm = &eob_nqc_deltat_lm_bbh;
   }
 
+  /* Set horizon flux pointer */
+  if (EOBPars->use_flm_h == USEFLM_H_LO) {
+    eob_flx_HorizonFlux_s = &eob_flx_HorizonFlux_s_LO;
+  } else if (EOBPars->use_flm_h == USEFLM_H_HM) {
+    eob_flx_HorizonFlux_s = &eob_flx_HorizonFlux_s_HM;
+  } else {
+    PRERR("Unknown option for use_flm_h");
+    return 1;
+  }
+
   /* Set metric potentials function pointers */
   if (EOBPars->A_pot == A_5PNlog) {
     eob_metric_Apotential = &eob_metric_A5PNlog;
@@ -1232,6 +1292,8 @@ int eob_set_params(int default_choice, int firstcall)
     eob_metric_Apotential = &eob_metric_A5PNlogP33;
   } else if (EOBPars->A_pot == A_5PNlogP33_newlogs) {
     eob_metric_Apotential = &eob_metric_A5PNlogP33_newlogs;
+  } else if (EOBPars->A_pot == A_6p5PNP16) {
+    eob_metric_Apotential = &eob_metric_A6p5PNP16;
   } else {
     PRERR("Unknown option for A potential");
     return 1;
@@ -1245,6 +1307,8 @@ int eob_set_params(int default_choice, int firstcall)
     eob_metric_Dpotential = &eob_metric_D5PNP32;
   } else if (EOBPars->D_pot == D_5PNP32_newlogs) {
     eob_metric_Dpotential = &eob_metric_D5PNP32_newlogs;
+  } else if (EOBPars->D_pot == D_5PNP32_newlogs_lmr) {
+    eob_metric_Dpotential = &eob_metric_D5PNP32_newlogs_lmr;
   } else {
     PRERR("Unknown option for D potential");
     return 1;
@@ -1256,6 +1320,8 @@ int eob_set_params(int default_choice, int firstcall)
     eob_metric_Qpotential = &eob_metric_QGSF;
   } else if (EOBPars->Q_pot == Q_5PNloc) {
     eob_metric_Qpotential = &eob_metric_Q5PNloc;
+  } else if (EOBPars->Q_pot == Q_5PNfull) {
+    eob_metric_Qpotential = &eob_metric_Q5PNfull;
   } else {
     PRERR("Unknown option for Q potential");
     return 1;
@@ -1279,8 +1345,11 @@ int eob_set_params(int default_choice, int firstcall)
     return 1;
   }
 
+  /* Dali: eccentric r0, rhs and ICs; quasi-circular LMR runs (ecc <= 1e-4, r_hyp = 0) use the circular ones */
+  const int dali_ecc = (EOBPars->model == MODEL_DALI) && (EOBPars->binary != BINARY_LMR || ecc > 1e-4 || r_hyp != 0.);
+
   /* Set r0 fun pointer */
-  if (EOBPars->model == MODEL_DALI) {
+  if (dali_ecc) {
     // eccentric case
     if(EOBPars->ecc_ics == ECCICS_1PA || EOBPars->ecc_ics == ECCICS_MA)
       eob_dyn_r0_eob = &eob_dyn_r0_ecc;
@@ -1296,7 +1365,7 @@ int eob_set_params(int default_choice, int firstcall)
   }
   
   /** Set rhs fun pointer */
-  if (EOBPars->model == MODEL_DALI) {
+  if (dali_ecc) {
     p_eob_dyn_rhs = &eob_dyn_rhs_ecc;
   } else if (usespins) {
     p_eob_dyn_rhs = &eob_dyn_rhs_s;
@@ -1308,7 +1377,7 @@ int eob_set_params(int default_choice, int firstcall)
   if (r_hyp != 0.) {
     // hyp case
     eob_dyn_ic = &eob_dyn_ic_hyp_s;
-  } else if (EOBPars->model == MODEL_DALI) {
+  } else if (dali_ecc) {
     // eccentric case
     if(EOBPars->ecc_ics == ECCICS_MA)
       eob_dyn_ic = &eob_dyn_ic_ecc_ma_split;   // ICs with anomaly (adiabatic)
@@ -1442,6 +1511,8 @@ int EOBParameters_parse_commandline(EOBParameters *eobp, int argc, char **argv)
         ./TEOBResumS -h\n");
     }
   }
+  if (eobp->binary == BINARY_LMR)
+    return eobp->binary; /* set by the user; Lambdas are checked in eob_set_params */
   if (eobp->LambdaAl2 > 1. && eobp->LambdaBl2 > 1.)
     eobp->binary = BINARY_BNS;
   else if (eobp->LambdaAl2 == 0. && eobp->LambdaBl2 > 1.)
@@ -1496,6 +1567,14 @@ void EOBParameters_set_key_val(EOBParameters *eobp, char *key, char *val)
 
   if (STREQUAL(key,"use_geometric_units")) {    
     eobp->use_geometric_units = YESNO2INT(string_trim(val));
+  }
+  if (STREQUAL(key,"binary")) {
+    val = string_trim(val);
+    int b;
+    for (b = 0; b < BINARY_NOPT; b++) if (STREQUAL(val, binary_opt[b])) break;
+    if (b == BINARY_NOPT) {
+      if (VERBOSE) printf("binary '%s' undefined, inferred from the Lambdas\n", val);
+    } else eobp->binary = b;
   }
   if (STREQUAL(key,"model")) {
     val = string_trim(val);
@@ -1760,6 +1839,18 @@ void EOBParameters_set_key_val(EOBParameters *eobp, char *key, char *val)
     }
   }
     
+  if (STREQUAL(key,"use_flm_h")) {
+    val = string_trim(val);
+    for (eobp->use_flm_h=0; eobp->use_flm_h<=USEFLM_H_NOPT; eobp->use_flm_h++) {
+      if (eobp->use_flm_h == USEFLM_H_NOPT) {
+        eobp->use_flm_h = USEFLM_H_LO;
+        if (VERBOSE) printf("use_flm_h '%s' undefined, set to '%s'\n",
+                            val, use_flm_h_opt[eobp->use_flm_h]);
+        break;
+      }
+      if (STREQUAL(val, use_flm_h_opt[eobp->use_flm_h])) break;
+    }
+  }
   if (STREQUAL(key,"use_flm")) {
     val = string_trim(val);
     for (eobp->use_flm=0; eobp->use_flm<=USEFLM_NOPT; eobp->use_flm++) {
@@ -1786,9 +1877,12 @@ void EOBParameters_set_key_val(EOBParameters *eobp, char *key, char *val)
     }
   }
 
+  if (STREQUAL(key,"a6c")) {
+    eobp->a6c = par_get_d(val);
+  }
   if (STREQUAL(key,"D_pot")) {
     val = string_trim(val);
-    for (eobp->D_pot=0; eobp->D_pot<=A_NOPT;  eobp->D_pot++) {
+    for (eobp->D_pot=0; eobp->D_pot<=D_NOPT;  eobp->D_pot++) {
       if (eobp->D_pot == D_NOPT) {
         eobp->D_pot = D_3PN;
         if (VERBOSE) printf("D_pot '%s' undefined, set to '%s'\n",
@@ -2240,6 +2334,7 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = %.16f\n","BH_final_spin",  eobp->abhf); 
 
   /* EOB Settings */
+  fprintf(f,"%s = \"%s\"\n", "binary", binary_opt[eobp->binary]);
   fprintf(f,"%s = \"%s\"\n", "model", model_opt[eobp->model]);
   fprintf(f,"%s = %d\n"    , "use_spins", eobp->use_spins);
   fprintf(f,"%s = \"%s\"\n", "tides", tides_opt[eobp->use_tidal]);
@@ -2282,6 +2377,7 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = \"%s\"\n", "ecc_freq", ecc_freq_opt[eobp->ecc_freq]);  
   fprintf(f,"%s = \"%s\"\n", "ecc_ics", ecc_ics_opt[eobp->ecc_ics]);  
   fprintf(f,"%s = \"%s\"\n", "use_flm", use_flm_opt[eobp->use_flm]);
+  fprintf(f,"%s = \"%s\"\n", "use_flm_h", use_flm_h_opt[eobp->use_flm_h]);
   fprintf(f,"%s = \"%s\"\n", "compute_LR", INT2YESNO(eobp->compute_LR));
   fprintf(f,"%s = %.16f\n"    , "compute_LR_guess", eobp->compute_LR_guess);
   fprintf(f,"%s = \"%s\"\n", "compute_LSO", INT2YESNO(eobp->compute_LSO));

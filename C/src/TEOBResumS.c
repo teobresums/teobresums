@@ -25,32 +25,36 @@
 /** 
  * LINDEX
  * ------
- * Global array, given k \in [0, 35] returns associated ell, 
+ * Global array, given k \in [0, KMAX_FLX) returns associated ell,  
  * defined as external in header.
  */
-const int LINDEX[KMAX] = {
+const int LINDEX[KMAX_FLX] = {
   2,2,
   3,3,3,
   4,4,4,4,
   5,5,5,5,5,
   6,6,6,6,6,6,
   7,7,7,7,7,7,7,
-  8,8,8,8,8,8,8,8};
+  8,8,8,8,8,8,8,8,
+  9,9,9,9,9,9,9,9,9,
+  10,10,10,10,10,10,10,10,10,10};
 
 /** 
  * MINDEX
  * ------
- * Global array, given k \in [0, 35] returns associated emm, 
+ * Global array, given k \in [0, KMAX_FLX) returns associated emm, 
  * defined as external in header.
  */
-const int MINDEX[KMAX] = {
+const int MINDEX[KMAX_FLX] = {
   1,2,
   1,2,3,
   1,2,3,4,
   1,2,3,4,5,
   1,2,3,4,5,6,
   1,2,3,4,5,6,7,
-  1,2,3,4,5,6,7,8};
+  1,2,3,4,5,6,7,8,
+  1,2,3,4,5,6,7,8,9,
+  1,2,3,4,5,6,7,8,9,10};
 
 /** 
  * KINDEX
@@ -269,7 +273,7 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   if (!(EOBPars->binary == BINARY_BNS)) store_dynamics = 1; /* NQC determination need dynamical variables */
   if (use_spins == MODE_SPINS_GENERIC) store_dynamics = 1; /* Precession needs dynamical variables */
   if (ecc != 0.)  store_dynamics = 1; /* Eccentric waveform computation needs dynamical variables (sigmoid) */
-  if (EOBPars->model == MODEL_DALI) EOBPars->postadiabatic_dynamics = 0;
+  if (EOBPars->model == MODEL_DALI && (EOBPars->binary != BINARY_LMR || ecc > 1e-4 || r_hyp != 0.)) EOBPars->postadiabatic_dynamics = 0; /* PA only for quasi-circular LMR */
   int use_postadiab_dyn = EOBPars->postadiabatic_dynamics;
   if (use_postadiab_dyn) store_dynamics = 1;
   const double dt = EOBPars->dt;
@@ -342,10 +346,10 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   if (use_postadiab_dyn) {
     size = EOBPars->postadiabatic_dynamics_size; 
     double rmin = EOBPars->postadiabatic_dynamics_rmin;
-    size = floor(fabs(r0 - rmin)/EOBPars->postadiabatic_dynamics_dr) + 1;
-    
-    /* If initial radius is too close to PA limit then skip PA and go directly to ODE */
-    if (size - 1 < POSTADIABATIC_NSTEP_MIN) {
+    size = floor((r0 - rmin)/EOBPars->postadiabatic_dynamics_dr) + 1;
+
+    /* If initial radius is below or too close to PA limit then skip PA and go directly to ODE */
+    if (r0 <= rmin || size - 1 < POSTADIABATIC_NSTEP_MIN) {
       size = chunk;
       use_postadiab_dyn = 0;
     }
@@ -957,7 +961,7 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
  END_ODE_EVOLUTION:;
  
   /* Unwrap phase for higher modes */
-  if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (ecc != 0.)) {
+  if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (EOBPars->use_flm == USEFLM_22PN) || (ecc != 0.)) {
     for (int k = 0; k < KMAX; k++) {
       if(hlm->kmask[k]){
 	      unwrap_HM(hlm->phase[k],size);

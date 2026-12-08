@@ -305,6 +305,17 @@ int SetOptionalVariables(PyObject* dict){
       if (STREQUAL(val,centrifugal_radius_opt[EOBPars->centrifugal_radius])) break;
     }     
   }
+  if ( PyDict_GetItemString(dict, "use_flm_h") != NULL ) {
+    char* val;
+    val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_flm_h"));
+    for(EOBPars->use_flm_h=0; EOBPars->use_flm_h<=USEFLM_H_NOPT; EOBPars->use_flm_h++){
+      if (EOBPars->use_flm_h == USEFLM_H_NOPT) {
+        PyErr_Format(PyExc_ValueError, "use_flm_h '%s' undefined", val);
+        return 1;
+      }
+      if (STREQUAL(val,use_flm_h_opt[EOBPars->use_flm_h])) break;
+    }
+  }
   if ( PyDict_GetItemString(dict, "use_flm") != NULL ) { 
     char* val;
     val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_flm"));
@@ -781,7 +792,18 @@ static PyObject* EOBRunPy(PyObject* self, PyObject* args)
   if(EOBPars->LambdaAl2 > 1. && EOBPars->LambdaBl2 > 1.)  default_choice = BINARY_BNS;
   if(EOBPars->LambdaAl2 == 0. && EOBPars->LambdaBl2 > 1.) default_choice = BINARY_BHNS;
   if(EOBPars->LambdaAl2 > 0. && EOBPars->LambdaBl2 == 0.) default_choice = BINARY_BHNS;
-  if(EOBPars->ecc !=0 || EOBPars->r_hyp !=0) model = MODEL_DALI; 
+
+  /* binary = "LMR" selects the large-mass-ratio model; the other binary types are inferred from the Lambdas */
+  if ( PyDict_GetItemString(dict, "binary") != NULL ) {
+    const char* val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "binary"));
+    if (val == NULL) return NULL;
+    if (STREQUAL(val, binary_opt[BINARY_LMR])) default_choice = BINARY_LMR;
+    else if (!STREQUAL(val, binary_opt[default_choice])) {
+      PyErr_Format(PyExc_ValueError, "binary '%s' not supported: use 'LMR', or set the Lambdas for BNS/BHNS", val);
+      return NULL;
+    }
+  }
+  if(EOBPars->ecc !=0 || EOBPars->r_hyp !=0) model = MODEL_DALI;  
 
   EOBParameters_defaults (default_choice, model, EOBPars);  
 
