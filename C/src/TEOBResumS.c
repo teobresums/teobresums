@@ -1475,7 +1475,8 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     /* Alloc memory for (h+,hx) */
     Waveform_alloc (hpc, size, "waveform");   
   
-    /* h+, hx */  
+    /* h+, hx. LAL tetrad convention, hlm -> -hlm, enters as sign of prefactor */
+    if (EOBPars->lal_tetrad_conventions) amplitude_prefactor = -amplitude_prefactor;
     if (use_spins == MODE_SPINS_GENERIC){
       if (VERBOSE) PRSECTN("Twisting");
       Waveform_lm_alloc (&hTlm, size, "hTlm",EOBPars->use_mode_lm_inertial,EOBPars->use_mode_lm_inertial_size); 
@@ -1492,12 +1493,6 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       time_shift_TD((*hpc)->time, EOBPars->tc, (*hpc)->size);
     }
 
-    /* Enforce the LAL tetrad convention: hlm --> -1*hlm, 
-       implying that h_{+,x} -->-1*h_{+,x} 
-    */
-    if (EOBPars->lal_tetrad_conventions){
-      lal_tetrad_conventions(*hpc);
-    }
   } else {
     
     /* FREQUENCY DOMAIN */

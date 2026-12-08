@@ -750,6 +750,10 @@ typedef struct tagChebTable {
 #define EOB_METRIC_CHEB_NINTERVAL  10    /* the table ends at u = 0.2, r = 5, inside it the code computes the metric without the table */
 #define EOB_METRIC_CHEB_RMIN_TIDES (9.)  /* with tides only beyond r = 9, else a binary stopping on a join between intervals gets a corrupted peak */
 
+/** Tail-phase table in w = Omega H, arg Gamma(l + 1 - 2 i m w) of KMAX modes */
+#define EOB_TAIL_CHEB_DW        (0.01)
+#define EOB_TAIL_CHEB_NINTERVAL 50    /* table ends at w = 0.5, beyond it phase is computed without table */
+
 /** r.h.s. quantities stored for the wvf, see Dynamics.wavc */
 enum{
   WAVC_H,
@@ -804,6 +808,7 @@ typedef struct tagDynamics
   /* f_lm and metric Chebyshev tables (setup by eob_wav_flm_tab and eob_metric_s_r_part at first call) */
   ChebTable flmt;
   ChebTable metrict;
+  ChebTable tailt;
 
   /* stuff for ODE solver */
   double y[EOB_EVOLVE_NVARS];   /**< rhs storage */
@@ -1752,7 +1757,7 @@ void eob_wav_hlmNewt_ecc(Dynamics *dyn,Waveform_lm_t *hlmNewt);
 void eob_wav_hlmNewt_ecc_sigmoid(Dynamics *dyn,Waveform_lm_t *hlmNewt);
 double eob_wav_sigmoid_t0(Dynamics *dyn, double t_ref, double delta);
 void eob_wav_hlmNewt_ecc_fact_sigmoid(Dynamics *dyn, Waveform_lm_t *hlmNewt);
-void eob_wav_hhatlmTail(double Omega,double Hreal,double bphys, Waveform_lm_t *tlm);
+void eob_wav_hhatlmTail(double Omega, double Hreal, double bphys, Dynamics *dyn, Waveform_lm_t *tlm);
 void eob_wav_speedyTail(double Omega, double Hreal, double bphys, Waveform_lm_t *tlm);
 extern void (*eob_wav_hlmNewt)(); /* defined in TEOBResumSPars.c */
 void eob_wav_hlmNewt_v1(double r, double Omega, double phi, double nu, Waveform_lm_t *hNewt);

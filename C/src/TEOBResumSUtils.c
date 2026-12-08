@@ -2166,15 +2166,12 @@ int intersect_int (int *a, int size_a, int *b, int size_b, int *result)
   *wav = (Waveform *) calloc(1, sizeof(Waveform)); 
   if (wav == NULL)
     errorexit("Out of memory");
-  (*wav)->real =  malloc ( size * sizeof(double) );
-  (*wav)->imag =  malloc ( size * sizeof(double) );
-  (*wav)->ampli = malloc ( size * sizeof(double) );
-  (*wav)->phase = malloc ( size * sizeof(double) );
+  /* calloc, so arrays never written (ampli, phase in time domain) cost nothing */
+  (*wav)->real =  calloc ( size, sizeof(double) );
+  (*wav)->imag =  calloc ( size, sizeof(double) );
+  (*wav)->ampli = calloc ( size, sizeof(double) );
+  (*wav)->phase = calloc ( size, sizeof(double) );
   (*wav)->time =  malloc ( size * sizeof(double) );
-  memset( (*wav)->real, 0, size * sizeof(double) );
-  memset( (*wav)->imag, 0, size * sizeof(double) );
-  memset((*wav)->ampli, 0, size * sizeof(double) );
-  memset((*wav)->phase, 0, size * sizeof(double) );
   (*wav)->size = size; 
   strcpy((*wav)->name,name);
 }
@@ -3497,6 +3494,8 @@ void Dynamics_free (Dynamics *dyn)
   if (dyn->flmt.c)  free(dyn->flmt.c);
   if (dyn->metrict.ok) free(dyn->metrict.ok);
   if (dyn->metrict.c)  free(dyn->metrict.c);
+  if (dyn->tailt.ok) free(dyn->tailt.ok);
+  if (dyn->tailt.c)  free(dyn->tailt.c);
   if (dyn->spins) dyn->spins = NULL;
   free(dyn);
 }
@@ -4430,10 +4429,12 @@ void eob_ecc_series_fit(const double *f, int N, EccSeries *s)
 
   for (int m = 1; m <= s->M; m++) {
     double ca = 0.0, sa = 0.0;
-    for (int j = 0; j < N; j++) {
-      const int idx = (2*m*j + m) % P2;
+    /* index (2 m j + m) mod 2N, advanced by 2m < 2N per point */
+    for (int j = 0, idx = m; j < N; j++) {
       ca += f[j] * ct[idx];
       sa += f[j] * stb[idx];
+      idx += 2*m;
+      if (idx >= P2) idx -= P2;
     }
     s->a[m] = 2.0 * ca / N;
     s->b[m] = 2.0 * sa / N;

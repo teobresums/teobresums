@@ -964,55 +964,60 @@ void eob_wav_hlmNewt_ecc_sigmoid(Dynamics *dyn, Waveform_lm_t *hlmNewt)
   }
 }
 
+/* arg Gamma(l + 1 - 2 i m w) of KMAX modes, continuous in w. gsl reduces it to (-pi, pi],
+   Stirling leading term (x - 1/2) theta + y (ln|z| - 1) picks branch */
+static void eob_wav_tail_arg(double w, void *ctx, double *arg)
+{
+  (void) ctx;
+  for (int i = 0; i < KMAX; i++) {
+    const double x = LINDEX[i] + 1., y = -2.*MINDEX[i]*w;
+    gsl_sf_result lnr, ang;
+    gsl_sf_lngamma_complex_e(x, y, &lnr, &ang);
+    const double est = (x - 0.5)*atan2(y, x) + y*(0.5*log(x*x + y*y) - 1.);
+    arg[i] = ang.val + 2.*Pi*floor((est - ang.val)/(2.*Pi) + 0.5);
+  }
+}
+
 /**
- * Function: eob_wav_hhatlmTail 
+ * Function: eob_wav_hhatlmTail
  * ----------------------------
- *   Tail contribution to the resummed wave.   
+ *   Tail contribution to the resummed wave.
  *   Ref. Damour, Iyer & Nagar, PRD 79, 064004 (2009)
- * 
+ *   Modulus from closed form of eob_flx_Tlm, phase of Gamma from a Chebyshev table in
+ *   w = Omega H (switched with f_lm table), from gsl outside it.
+ *
  *   @param[in]  Omega: orbital frequency
- *   @param[in]  Hreal: 
- *   @param[in]  bphys:
+ *   @param[in]  Hreal: real EOB Hamiltonian
+ *   @param[in]  bphys: length scale of the log term
+ *   @param[in]  dyn  : dynamics, holds the table; NULL for no table
  *   @param[out] tlm  : tail contribution to the resummed wave
 */
-void eob_wav_hhatlmTail(double Omega, double Hreal, double bphys, Waveform_lm_t *tlm)
+void eob_wav_hhatlmTail(double Omega, double Hreal, double bphys, Dynamics *dyn, Waveform_lm_t *tlm)
 {
-  /* ln Gamma(l+1), index l, explicit vals of gsl_sf_lngamma_complex_e (not exactly log(l!)) */
-  static const double lngamma_l1[9] = {0, 8.8817841970012523e-16, 0.6931471805599454, 1.7917594692280554,
-                                       3.1780538303479471, 4.7874917427820467, 6.5792512120101039,
-                                       8.5251613610654182, 10.604602902745253};
-  double k;
-  double hhatk;
-  
-  gsl_sf_result num_rad;
-  gsl_sf_result num_phase;
-  
-  double ratio_rad;
-  double ratio_ang;
-  double tlm_rad;
-  double tlm_phase;
-  
-  for (int i = 0; i < KMAX; i++) {
-    k     = MINDEX[i] * Omega;
-    hhatk = k * Hreal;
-    
-    gsl_sf_lngamma_complex_e(LINDEX[i] + 1., -2.*hhatk, &num_rad, &num_phase);
-    
-    ratio_rad     = num_rad.val-lngamma_l1[LINDEX[i]];
-    ratio_ang     = num_phase.val-0.;
-    
-    if (Omega > 0.) {
-      tlm_rad       = ratio_rad + Pi * hhatk;
-      tlm_phase     = ratio_ang + 2.*hhatk*log(2.*k*bphys);
-    } else {
-      tlm_rad       = ratio_rad - Pi * hhatk;
-      tlm_phase     = ratio_ang + 2.*hhatk*log(-2.*k*bphys);
+  const double w = Omega*Hreal;
+  double arg[KMAX], MTlm[KMAX];
+  int from_table = 0;
+  if (dyn != NULL && EOBPars->use_flm_cheb && w > 0.) {
+    ChebTable *tab = &dyn->tailt;
+    if (tab->nfunc == 0) {
+      tab->nfunc = KMAX;
+      tab->dv   = EOB_TAIL_CHEB_DW;
+      tab->imin = 0;
+      tab->imax = EOB_TAIL_CHEB_NINTERVAL;
     }
-    
-    tlm->ampli[i] = exp(tlm_rad);
-    tlm->phase[i] = tlm_phase;
+    from_table = cheb_table_eval(tab, w, eob_wav_tail_arg, NULL, arg);
   }
-
+  if (!from_table) eob_wav_tail_arg(fabs(w), NULL, arg);
+  /* |Gamma| even in hhatk, arg Gamma odd, so Omega < 0 only needs sign below */
+  eob_flx_Tlm(fabs(w), MTlm);
+  const double sgn = (w < 0.) ? -1. : 1.;
+  static const double logm[9] = {0., 0., 0.6931471805599453, 1.0986122886681098, 1.3862943611198906, 1.6094379124341003, 1.791759469228055, 1.9459101490553132, 2.0794415416798357};
+  const double log2Ob = log(2.*fabs(Omega)*bphys);   /* log(2 k b) = log(2 Omega b) + log m */
+  for (int i = 0; i < KMAX; i++) {
+    const double hhatk = MINDEX[i]*Omega*Hreal;
+    tlm->ampli[i] = MTlm[i];
+    tlm->phase[i] = sgn*arg[i] + 2.*hhatk*(log2Ob + logm[MINDEX[i]]);
+  }
 }
 
 /**
@@ -8393,7 +8398,7 @@ void eob_wav_hlm_circ(Dynamics *dyn, Waveform_lm_t *hlm)
   if (usespeedytail) {
     eob_wav_speedyTail(Omega,Hreal, RTAIL, &tlm); 
   } else {
-    eob_wav_hhatlmTail(Omega,Hreal, RTAIL, &tlm); 
+    eob_wav_hhatlmTail(Omega, Hreal, RTAIL, dyn, &tlm); 
   }
   
   /** Residual phase corrections delta_{lm} */
@@ -8517,7 +8522,7 @@ void eob_wav_hlm_ecc(Dynamics *dyn, Waveform_lm_t *hlm)
   if (usespeedytail) {
     eob_wav_speedyTail(Omega,Hreal, RTAIL, &tlm); 
   } else {
-    eob_wav_hhatlmTail(Omega,Hreal, RTAIL, &tlm); 
+    eob_wav_hhatlmTail(Omega, Hreal, RTAIL, dyn, &tlm); 
   }
   
   /** Residual phase corrections delta_{lm} */
@@ -8644,7 +8649,7 @@ void eob_wav_hlm_ecc_sigmoid(Dynamics *dyn, Waveform_lm_t *hlm)
   if (usespeedytail) {
     eob_wav_speedyTail(Omega,Hreal, RTAIL, &tlm); 
   } else {
-    eob_wav_hhatlmTail(Omega,Hreal, RTAIL, &tlm); 
+    eob_wav_hhatlmTail(Omega, Hreal, RTAIL, dyn, &tlm); 
   }
   
   /** Residual phase corrections delta_{lm} */
@@ -9745,6 +9750,9 @@ void compute_hpc(Waveform_lm *hlm, Waveform_lm *hlm_neg, Waveform_lm *hl0, doubl
       if ( (mzero !=0) )
   	    spinsphericalharm(&Y_real_m0[k], &Y_imag_m0[k], -2, LINDEX[k], 0, phi, iota);
       }
+    /* active modes, in order, so loop over samples skips others */
+    int active[KMAX], nactive = 0;
+    for (int k = 0; k < KMAX; k++) if (activemode[k]) active[nactive++] = k;
       
     /* Sum up  hlm * Ylm 
      * Note because EOB code defines phase>0, 
@@ -9759,8 +9767,8 @@ void compute_hpc(Waveform_lm *hlm, Waveform_lm *hlm_neg, Waveform_lm *hl0, doubl
         sumr = sumi = 0.;
 	
         /* Loop over modes */
-        for (int k = 0; k < KMAX; k++ ) {
-	        if (!activemode[k]) continue;
+        for (int q = 0; q < nactive; q++) {
+          const int k = active[q];
           Aki  = amplitude_prefactor * hlm->ampli[k][i];
           cosPhi = cos( hlm->phase[k][i] );
           sinPhi = sin( hlm->phase[k][i] );
