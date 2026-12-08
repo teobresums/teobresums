@@ -222,7 +222,7 @@ static int eccpa_nnodes(const PostAdDynamics *pa, double e_geo, int series)
  * ------------------------
  *   Samples per orbital period for reconstruction, Eq. (C9).
  *
- *   @param[in] e_geo : r_a/r_c, largest evolution reached
+ *   @param[in] e_geo : r_a/r_c of orbits being sampled
  *   @return  samples per orbital period
  */
 int eob_eccpa_nper(double e_geo)
@@ -461,18 +461,20 @@ static int eccpa_cons_rc_bracket(PostAdDynamics *pa, double r_a, Dynamics *dyn, 
  * Function: eccpa_cons_rc
  * -----------------------
  *   r_c, e_geo, E and H_r at periastron (ECCPA_ORB_HR_M) of orbit (pphi, r_a), Eq. (C1).
- *   Newton from expansion r_c = r_circ - H_rrr r_a^2/(6 H_rr), bracket if Newton fails.
+ *   Newton from seed, or from expansion r_c = r_circ - H_rrr r_a^2/(6 H_rr) if seed <= 0;
+ *   bracket if Newton fails.
  *
  *   @return  0 on success, 1 if no bound orbit of this width was found
  */
-static int eccpa_cons_rc(PostAdDynamics *pa, double r_a, Dynamics *dyn, int oslot)
+static int eccpa_cons_rc(PostAdDynamics *pa, double r_a, Dynamics *dyn, int oslot, double seed)
 {
   const double J = pa->cons_orb[oslot][ECCPA_ORB_PPHI];
 
-  /* seed. At r_a = 0 it is r_circ, two turning points coincide and there is nothing
+  /* At r_a = 0 seed is r_circ, two turning points coincide and there is nothing
      to solve, so we go straight to quantities below. */
   const double *orb = pa->cons_orb[oslot];
-  double r_c = orb[ECCPA_ORB_R_CIRC] - orb[ECCPA_ORB_HRRR]*r_a*r_a/(6.0*orb[ECCPA_ORB_HRR]);
+  double r_c = (seed > 0.0) ? seed : orb[ECCPA_ORB_R_CIRC] - orb[ECCPA_ORB_HRRR]*r_a*r_a/(6.0*orb[ECCPA_ORB_HRR]);
+  if (seed > 0.0) pa->cons_orb[oslot][ECCPA_ORB_R_C] = seed;   /* wide orbit restarts from slot's root */
 
   if (r_a > 0.0
       && !eccpa_cons_rc_newton(pa, r_a, dyn, oslot, &r_c)
@@ -512,7 +514,7 @@ int eob_eccpa_cons_orbit(PostAdDynamics *pa, double J, double r_a, Dynamics *dyn
   orb[ECCPA_ORB_PPHI] = J;
   orb[ECCPA_ORB_R_A]  = r_a;
   if (eccpa_cons_circular(pa, J, dyn, oslot, 0.0)) return 1;
-  if (eccpa_cons_rc(pa, r_a, dyn, oslot)) return 1;
+  if (eccpa_cons_rc(pa, r_a, dyn, oslot, 0.0)) return 1;
 
   /* c_ra from differentiating deltaH(r_c) = 0; below ECCPA_E_TAYLOR from seed, -H_rrr/(3 H_rr) */
   if (orb[ECCPA_ORB_E_GEO] > ECCPA_E_TAYLOR) {
@@ -583,11 +585,13 @@ static void eccpa_cons_gap_series(PostAdDynamics *pa, int oslot, Dynamics *dyn)
   if (Ng < nodes_min_gap) Ng = nodes_min_gap;
   if (Ng > ECCPA_NODES_DIM) Ng = ECCPA_NODES_DIM;
 
-  /* d(gap)/d(chi) = -H_r dr/dchi on nodes */
+  /* d(gap)/d(chi) = -H_r dr/dchi on nodes; j and Ng - 1 - j share r and have opposite sin,
+     so only half are evaluated */
   double f[ECCPA_NODES_DIM];
-  for (int j = 0; j < Ng; j++) {
+  for (int j = 0; j < Ng/2; j++) {
     const double c = 2.0*Pi*(j + 0.5)/Ng;
     f[j] = -eccpa_cons_Hr(orb[ECCPA_ORB_R_C] - r_a*cos(c), orb[ECCPA_ORB_PPHI], dyn)*r_a*sin(c);
+    f[Ng - 1 - j] = -f[j];
   }
   
   /* Fourier series, and its primitive */
@@ -1220,11 +1224,10 @@ int eob_eccpa_rates(PostAdDynamics *pa, double J, double alpha, double beta, int
 
   /* convolution. C and dt/dX are on same nodes, so both fits give harmonics in chi, and
      exp(i w) is put back once at end. */
-  double kappa_re[ECCPA_HARMONICS_MAX+1], kappa_im[ECCPA_HARMONICS_MAX+1];
-  if (eccpa_kappa(pa, ECCPA_ORB_CUR, pa->node[ECCPA_NODE_DTDX], N, dyn, kappa_re, kappa_im)) {
+  if (eccpa_kappa(pa, ECCPA_ORB_CUR, pa->node[ECCPA_NODE_DTDX], N, dyn, pa->kappa_re, pa->kappa_im)) {
     return 1;
   }
-  eccpa_convolve(pa->node[ECCPA_NODE_F + ECCPA_C_ALPHA], pa->node[ECCPA_NODE_F + ECCPA_C_BETA], pa->node[ECCPA_NODE_X], N, kappa_re, kappa_im,
+  eccpa_convolve(pa->node[ECCPA_NODE_F + ECCPA_C_ALPHA], pa->node[ECCPA_NODE_F + ECCPA_C_BETA], pa->node[ECCPA_NODE_X], N, pa->kappa_re, pa->kappa_im,
                  alpha, beta, pa->omega[ECCPA_TH_LAMBDA_MEAN], &pa->Fbar[ECCPA_C_ALPHA], &pa->Fbar[ECCPA_C_BETA]);
   pa->dc_dpphi[ECCPA_C_ALPHA] = (pa->Fbar[ECCPA_C_PPHI] != 0.0) ? pa->Fbar[ECCPA_C_ALPHA]/pa->Fbar[ECCPA_C_PPHI] : 0.0;
   pa->dc_dpphi[ECCPA_C_BETA] = (pa->Fbar[ECCPA_C_PPHI] != 0.0) ? pa->Fbar[ECCPA_C_BETA]/pa->Fbar[ECCPA_C_PPHI] : 0.0;
@@ -2047,17 +2050,26 @@ int eob_eccpa_recon(PostAdDynamics *pa, int n, double t, Dynamics *dyn)
   pa->X = X;
   const double M_lam = eccpa_ksum(map_coefs_osc.kappa[ECCPA_TH_AZIMUTH][0], map_coefs_osc.kappa[ECCPA_TH_AZIMUTH][1], M,
                                   1.0, X - wo, NULL);
-  /* r_circ interpolated at osculating pphi, H derivatives recomputed */
+  /* r_circ, H_rr, H_rrr interpolated at osculating pphi. r_c solved, seeded by samples' r_c
+     to first order in U = r_a^2 (dr_c/dU = c_ra/2) */
   {
-    const double rc_i = eccpa_lag(w_osc, i0, pa->data[ECCPA_EVO_RCIRC]);
-    /* previous point's root, a seed for eccpa_cons_rc */
-    const double rc_prev = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C];
-    memset(pa->cons_orb[ECCPA_ORB_CUR], 0, sizeof pa->cons_orb[ECCPA_ORB_CUR]);
-    pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C]  = rc_prev;
-    pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_PPHI] = pphi;
-    pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_A]  = ra;
-    if (eccpa_cons_circular(pa, pphi, dyn, ECCPA_ORB_CUR, rc_i)) return 1;
-    if (eccpa_cons_rc(pa, pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_A], dyn, ECCPA_ORB_CUR)) return 1;
+    double *orb = pa->cons_orb[ECCPA_ORB_CUR];
+    /* previous point's root, which eccpa_cons_rc restarts wide orbits from */
+    const double rc_prev = orb[ECCPA_ORB_R_C];
+    memset(orb, 0, sizeof pa->cons_orb[ECCPA_ORB_CUR]);
+    orb[ECCPA_ORB_R_C]    = rc_prev;
+    orb[ECCPA_ORB_PPHI]   = pphi;
+    orb[ECCPA_ORB_R_A]    = ra;
+    orb[ECCPA_ORB_R_CIRC] = eccpa_lag(w_osc, i0, pa->data[ECCPA_EVO_RCIRC]);
+    orb[ECCPA_ORB_HRR]    = eccpa_lag(w_osc, i0, pa->data[ECCPA_EVO_HRR]);
+    orb[ECCPA_ORB_HRRR]   = eccpa_lag(w_osc, i0, pa->data[ECCPA_EVO_HRRR]);
+    if (!(orb[ECCPA_ORB_HRR] > 0.0)) return 1;   /* no minimum of radial potential */
+    double U_mean = 0.0;
+    for (int a = 0; a < 4; a++)
+      U_mean += w_osc[a]*(SQ(pa->data[ECCPA_EVO_ALPHA][i0+a]) + SQ(pa->data[ECCPA_EVO_BETA][i0+a]));
+    const double rc_seed = eccpa_lag(w_osc, i0, pa->data[ECCPA_EVO_RC])
+                         + 0.5*eccpa_lag(w_osc, i0, pa->data[ECCPA_EVO_C_RA])*(ra*ra - U_mean);
+    if (eccpa_cons_rc(pa, ra, dyn, ECCPA_ORB_CUR, rc_seed)) return 1;
   }
   eob_eccpa_cons_sample_point(pa, ECCPA_ORB_CUR, alpha, beta, X, 0, dyn);
 
@@ -2166,11 +2178,9 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double J, double alpha, double be
     pa->mean_node[ECCPA_MEAN_NODE_LAM][j] = pa->node[ECCPA_NODE_X][j] + T;
   }
 
-  /* mean orbit's r_c and periastron, for third order, and its kappa_m for the
-     convolutions of z corrections below */
+  /* mean orbit's r_c and periastron, for third order; kappa_m for convolutions of z
+     corrections below is in pa, from first-order rates */
   const double rc_m = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C], w0_m = eccpa_peri_angle(alpha, beta);
-  double kappa_mean_re[ECCPA_HARMONICS_MAX+1], kappa_mean_im[ECCPA_HARMONICS_MAX+1];
-  if (eccpa_kappa(pa, ECCPA_ORB_CUR, pa->node[ECCPA_NODE_DTDX], N, dyn, kappa_mean_re, kappa_mean_im)) goto out;
 
   /* map coefs of displaced states from a 6-orb stencil in (pphi, U) */
   double HJ = 0.0, HU = 0.0;
@@ -2259,7 +2269,7 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double J, double alpha, double be
   /* second order of z rate alone, by same convolution as first order */
   double Fbar2_z[2] = { 0.0, 0.0 };
   if (rates)
-    eccpa_convolve(dF2[ECCPA_C_ALPHA], dF2[ECCPA_C_BETA], pa->node[ECCPA_NODE_X], N, kappa_mean_re, kappa_mean_im, alpha, beta, n,
+    eccpa_convolve(dF2[ECCPA_C_ALPHA], dF2[ECCPA_C_BETA], pa->node[ECCPA_NODE_X], N, pa->kappa_re, pa->kappa_im, alpha, beta, n,
                    &Fbar2_z[0], &Fbar2_z[1]);
 
   /* D^(1), D^(2) of first-order parts, Eq. (B3), centred diffs along evolution */
@@ -2367,30 +2377,24 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double J, double alpha, double be
       const double w_P = eccpa_peri_angle(c_P[ECCPA_C_ALPHA], c_P[ECCPA_C_BETA]);
       if (eob_eccpa_cons_orbit(pa_nbr, c_P[ECCPA_C_PPHI], r_a_P, dyn, ECCPA_ORB_CUR)) goto out;
 
-      /* X that carries Lambdabar + Lambda~(1) + Lambda~(2), on displaced orbit's own T, so
-         nonlinear terms of map are kept */
-      double X_P = pa->node[ECCPA_NODE_X][j] + dX1[j];
-      int map_P_ok = 0;
-      EccMapCoefs map_coefs_orbit_P;
-      if (!eccpa_cons_map_coefs_of_orbit(pa_nbr, c_P[ECCPA_C_PPHI], r_a_P, c_P[ECCPA_C_ALPHA], c_P[ECCPA_C_BETA], ECCPA_ORB_CUR, N, dyn, &map_coefs_orbit_P)) {
-        map_P_ok = 1;
-        X_P = eccpa_X_of_Lam(&map_coefs_orbit_P, r_a_P, w_P,
-                            pa->mean_node[ECCPA_MEAN_NODE_LAM][j] + pa->thtilde1[ECCPA_TH_LAMBDA_MEAN][j]
-                            + pa->mean_node[ECCPA_MEAN_NODE_THTILDE2 + ECCPA_TH_LAMBDA_MEAN][j], X_P);
-      }
+      /* X that carries Lambdabar + Lambda~(1) + Lambda~(2), on displaced orbit's own T from
+         stencil's Taylor map, so nonlinear terms of map are kept to second order */
+      double hJs, dUs;
+      EccMapCoefs mc, mc_dJ, mc_dU;
+      eccpa_maps_tay(pa, J, c_P[ECCPA_C_PPHI], r_a_P, pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C], &mc, &mc_dJ, &mc_dU, &hJs, &dUs);
+      const double X_P = eccpa_X_of_Lam(&mc, r_a_P, w_P,
+                                        pa->mean_node[ECCPA_MEAN_NODE_LAM][j] + pa->thtilde1[ECCPA_TH_LAMBDA_MEAN][j]
+                                        + pa->mean_node[ECCPA_MEAN_NODE_THTILDE2 + ECCPA_TH_LAMBDA_MEAN][j],
+                                        pa->node[ECCPA_NODE_X][j] + dX1[j]);
       if (eob_eccpa_cons_sample_point(pa_nbr, ECCPA_ORB_CUR, c_P[ECCPA_C_ALPHA], c_P[ECCPA_C_BETA], X_P, 1, dyn)) goto out;
       const double Fa_P = pa_nbr->F[ECCPA_C_ALPHA], Fb_P = pa_nbr->F[ECCPA_C_BETA];
 
-      /* third order: F, n, omega, F_theta at this state */
+      /* third order: F, n, omega, F_theta at this state, from stencil as on mean orbit */
       if (want_S3) {
         for (int mu = 0; mu < ECCPA_C_N; mu++) F_P[mu][j] = pa_nbr->F[mu];
-        if (!map_P_ok) want_S3 = 0;
-        else {
-          for (int th = 0; th < ECCPA_TH_N; th++) omega_P[th][j] = map_coefs_orbit_P.omega[th];
-          double F_th[ECCPA_TH_N], hJs, dUs;
-          EccMapCoefs mc, mc_dJ, mc_dU;
-          /* displaced state */
-          eccpa_maps_tay(pa, J, c_P[ECCPA_C_PPHI], r_a_P, pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C], &mc, &mc_dJ, &mc_dU, &hJs, &dUs);
+        for (int th = 0; th < ECCPA_TH_N; th++) omega_P[th][j] = mc.omega[th];
+        double F_th[ECCPA_TH_N];
+        {
           eccpa_phase_forcing(&mc, &mc_dJ, &mc_dU, hJs, dUs, r_a_P, X_P - w_P, X_P, c_P[ECCPA_C_ALPHA], c_P[ECCPA_C_BETA],
                               pa_nbr->F[ECCPA_C_PPHI], Fa_P, Fb_P, NULL, 0.0, 0.0, F_th, NULL);
           for (int th = 0; th < ECCPA_TH_N; th++) F_th_P[th][j] = F_th[th];
@@ -2443,7 +2447,7 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double J, double alpha, double be
     /* second pass gives Fbar^(2) + Fbar^(3); z part by same convolution as the
        first order */
     pa->Fbarcorr[ECCPA_C_PPHI] = sum_dF23_pphi/P_r;
-    eccpa_convolve(dF23_a, dF23_b, pa->node[ECCPA_NODE_X], N, kappa_mean_re, kappa_mean_im, alpha, beta, n,
+    eccpa_convolve(dF23_a, dF23_b, pa->node[ECCPA_NODE_X], N, pa->kappa_re, pa->kappa_im, alpha, beta, n,
                    &pa->Fbarcorr[ECCPA_C_ALPHA], &pa->Fbarcorr[ECCPA_C_BETA]);
   } else {
     for (int mu = 0; mu < ECCPA_C_N; mu++) pa->Fbarcorr[mu] = pa->Fbar2[mu];
@@ -2564,31 +2568,38 @@ int eob_eccpa_corr_build(PostAdDynamics *pa, int n, Dynamics *dyn)
       }
       double src3_c[ECCPA_C_N][ECCPA_NODES_DIM], ctilde3[ECCPA_C_N][ECCPA_NODES_DIM];
       double src3_th[ECCPA_TH_N][ECCPA_NODES_DIM], thtilde3[ECCPA_TH_N][ECCPA_NODES_DIM];
+      /* Lambda map and periastron direction of stencil orbits */
+      EccMapCoefs map_coefs_q[4];
+      double raq[4], wq[4], cq[4], sq[4];
+      for (int q = 0; q < m; q++) {
+        const int iq = pa->corr3_i[k0 + q];
+        memset(&map_coefs_q[q], 0, sizeof map_coefs_q[q]);
+        map_coefs_q[q].M = pa->evo_M[iq];
+        for (int mm = 1; mm <= map_coefs_q[q].M; mm++)
+          for (int c = 0; c < 2; c++)
+            map_coefs_q[q].kappa[ECCPA_TH_LAMBDA_MEAN][c][mm] = pa->evo_kappa[ECCPA_TH_LAMBDA_MEAN][c][mm][iq];
+        const double aq = pa->data[ECCPA_EVO_ALPHA][iq], bq = pa->data[ECCPA_EVO_BETA][iq];
+        raq[q] = sqrt(aq*aq + bq*bq);  wq[q] = eccpa_peri_angle(aq, bq);
+        cq[q] = cos(wq[q]);  sq[q] = sin(wq[q]);
+      }
       for (int j = 0; j < Nk; j++) {
         /* d/dpphi of c~(2) and theta~(2) */
         double dct2[ECCPA_C_N] = { 0.0, 0.0, 0.0 }, dtht2[ECCPA_TH_N] = { 0.0, 0.0 };
         for (int q = 0; q < m; q++) {
-          const int kq = k0 + q, iq = pa->corr3_i[kq];
-          EccMapCoefs map_coefs_q;
-          memset(&map_coefs_q, 0, sizeof map_coefs_q);
-          map_coefs_q.M = pa->evo_M[iq];
-          for (int mm = 1; mm <= map_coefs_q.M; mm++)
-            for (int c = 0; c < 2; c++)
-              map_coefs_q.kappa[ECCPA_TH_LAMBDA_MEAN][c][mm] = pa->evo_kappa[ECCPA_TH_LAMBDA_MEAN][c][mm][iq];
-          const double aq = pa->data[ECCPA_EVO_ALPHA][iq], bq = pa->data[ECCPA_EVO_BETA][iq];
-          const double raq = sqrt(aq*aq + bq*bq), wq = eccpa_peri_angle(aq, bq);
-          const double Xq = eccpa_X_of_Lam(&map_coefs_q, raq, wq, pa->corr3_Lam[k][j], pa->corr3_X[k][j]);
-          const double chq = Xq - wq;
+          const int kq = k0 + q;
+          const double Xq = eccpa_X_of_Lam(&map_coefs_q[q], raq[q], wq[q], pa->corr3_Lam[k][j], pa->corr3_X[k][j]);
+          const double chq = Xq - wq[q];
+          double cm[ECCPA_HARMONICS_MAX+1], sm[ECCPA_HARMONICS_MAX+1];
+          for (int mm = 1; mm <= ECCPA_HARMONICS_MAX; mm++) { cm[mm] = cos(mm*chq);  sm[mm] = sin(mm*chq); }
           double v[ECCPA_OSC_N];
           for (int sr = 0; sr < ECCPA_OSC_N; sr++) {
             v[sr] = pa->corr2_osc_coef[sr][0][0][kq];
             for (int mm = 1; mm <= ECCPA_HARMONICS_MAX; mm++)
-              v[sr] += pa->corr2_osc_coef[sr][0][mm][kq]*cos(mm*chq) + pa->corr2_osc_coef[sr][1][mm][kq]*sin(mm*chq);
+              v[sr] += pa->corr2_osc_coef[sr][0][mm][kq]*cm[mm] + pa->corr2_osc_coef[sr][1][mm][kq]*sm[mm];
           }
-          const double cq = cos(wq), sq = sin(wq);
           dct2[ECCPA_C_PPHI]  += dw[q]*v[ECCPA_OSC_PPHI];
           double za, zb;
-          eccpa_from_peri(v[ECCPA_OSC_Z_RE], v[ECCPA_OSC_Z_IM], cq, sq, &za, &zb);
+          eccpa_from_peri(v[ECCPA_OSC_Z_RE], v[ECCPA_OSC_Z_IM], cq[q], sq[q], &za, &zb);
           dct2[ECCPA_C_ALPHA] += dw[q]*za;
           dct2[ECCPA_C_BETA]  += dw[q]*zb;
           for (int th = 0; th < ECCPA_TH_N; th++) dtht2[th] += dw[q]*v[ECCPA_OSC_TH + th];
@@ -2759,6 +2770,13 @@ int eob_eccpa_to_mean(PostAdDynamics *pa, double J0, double r_a, double X0, doub
 static int eccpa_z_rhs(double u, const double y[], double dy[], void *params)
 {
   EccEvoPar *P = (EccEvoPar *) params;
+  /* GSL evaluates accepted end point of a step again as start of next, so dy is reused
+     (pa still holds that evaluation) */
+  if (P->last_ok && u == P->last_u && y[0] == P->last_y[0] && y[1] == P->last_y[1]) {
+    dy[0] = P->last_dy[0];  dy[1] = P->last_dy[1];
+    return GSL_SUCCESS;
+  }
+  P->last_ok = 0;
   const double J = P->J0 - u;
   PostAdDynamics *pa = P->pa;
   const int status = eob_eccpa_rates(pa, J, y[0], y[1], 0, P->dyn);
@@ -2779,6 +2797,8 @@ static int eccpa_z_rhs(double u, const double y[], double dy[], void *params)
      NaN), so dz/du has sign of zdot. */
   dy[0] = -pa->dc_dpphi[ECCPA_C_ALPHA];
   dy[1] = -pa->dc_dpphi[ECCPA_C_BETA];
+  P->last_u = u;  P->last_y[0] = y[0];  P->last_y[1] = y[1];  P->last_dy[0] = dy[0];  P->last_dy[1] = dy[1];
+  P->last_ok = 1;
   return GSL_SUCCESS;
 }
 
@@ -2807,8 +2827,13 @@ static int eccpa_store_sample(const EccEvoPar *P, double u, const double y[], in
   pa->data[ECCPA_EVO_DBDJ][q]  = P->last_dc_dpphi[ECCPA_C_BETA];
   pa->data[ECCPA_EVO_E][q]     = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_E];
   pa->data[ECCPA_EVO_E_GEO][q] = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_E_GEO];
-  /* r_circ depends on pphi only; reconstruction interpolates it */
+  /* r_circ, H_rr, H_rrr depend on pphi only; r_c and c_ra seed r_c at osculating pphi and r_a.
+     Reconstruction interpolates them */
   pa->data[ECCPA_EVO_RCIRC][q] = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_CIRC];
+  pa->data[ECCPA_EVO_HRR][q]   = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_HRR];
+  pa->data[ECCPA_EVO_HRRR][q]  = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_HRRR];
+  pa->data[ECCPA_EVO_RC][q]    = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C];
+  pa->data[ECCPA_EVO_C_RA][q]  = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_C_RA];
   pa->data[ECCPA_EVO_FBAR_PPHI][q]  = P->last_FbarJ;
   for (int th = 0; th < ECCPA_TH_N; th++) pa->data[ECCPA_EVO_OMEGA + th][q] = P->last_omega[th];
   pa->data[ECCPA_EVO_ADIAB][q] = P->last_adiab;
@@ -2821,7 +2846,8 @@ static int eccpa_store_sample(const EccEvoPar *P, double u, const double y[], in
     /* LO has no oscillating parts, but reconstruction still needs T and V, to get X from
        Lambda and phi from lambda. */
     EccMapCoefs map_coefs;
-    if (eccpa_cons_map_coefs_of_orbit(pa, J, r_a, y[0], y[1], ECCPA_ORB_CUR, P->last_N, P->dyn, &map_coefs))
+    /* RHS just sampled this orbit on these nodes */
+    if (eccpa_cons_map_coefs(pa, ECCPA_ORB_CUR, pa->node[ECCPA_NODE_DTDX], pa->node[ECCPA_NODE_OMG], P->last_N, P->dyn, &map_coefs))
       return 1;   /* without T and V sample can't be stored, as at higher order */
     for (int th = 0; th < ECCPA_TH_N; th++)
       for (int c = 0; c < 2; c++)
@@ -2892,7 +2918,7 @@ int eob_eccpa_evolve(PostAdDynamics *pa, double J0, double alpha0, double beta0,
   const double hmax_rel = 0.01;   /* max step, fraction of pphi */
 
   EccEvoPar P;
-  P.dyn = dyn; P.pa = pa; P.J0 = J0; P.corr = NULL;
+  P.dyn = dyn; P.pa = pa; P.J0 = J0; P.corr = NULL; P.last_ok = 0;
   double y[2] = { alpha0, beta0 };
   double u = 0.0, dy0[2];
 
@@ -2965,6 +2991,7 @@ int eob_eccpa_evolve(PostAdDynamics *pa, double J0, double alpha0, double beta0,
     if (pa->n_samples >= max_out) {
       break;
     }
+    P.last_ok = 0;   /* store_sample evaluates other orbits in pa */
     if (eccpa_store_sample(&P, u, y, order, pa->n_samples)) {
       memcpy(y, y_prev, sizeof y); u = u_prev;
       break;
@@ -3173,22 +3200,12 @@ int eob_dyn_postadiabatic_ecc(Dynamics **dynp, int *n_pa)
       t_rec0 = pa->time[n-1] - EOBPars->postadiabatic_dynamics_ecc_export_window*sqrt(2.0*Pi/psdd);
     if (t_rec0 < pa->time[0]) t_rec0 = pa->time[0];
   }
-  /* reconstruct with step = fixed fraction of orbital period */
+  /* reconstruct with step = fraction of orbital period */
   int nrec = 0;
   const int nper = EOBPars->postadiabatic_dynamics_ecc_nper;
   if (nper > 1) {
-    /* Samples per orbital period, set once by most eccentric sample (usually first), at
-       most nper. */
-    int nper_use = ECCPA_NPER_MIN;
-    for (int q = 0; q < n; q++) {
-      const int nq = eob_eccpa_nper(pa->data[ECCPA_EVO_E_GEO][q]);
-      if (nq > nper_use) nper_use = nq;
-    }
-    if (nper_use > nper) nper_use = nper;
-    if (nper_use < 2) nper_use = 2;
-
-    /* Omega grows, so step is smallest at handoff, which bounds number of samples */
-    const int want = (int)((pa->time[n-1] - t_rec0)*pa->data[ECCPA_EVO_OMEGA + ECCPA_TH_AZIMUTH][n-1]/(2.0*Pi)*nper_use) + 8;
+    /* Omega grows and samples per period are at most nper, so this bounds number of samples */
+    const int want = (int)((pa->time[n-1] - t_rec0)*pa->data[ECCPA_EVO_OMEGA + ECCPA_TH_AZIMUTH][n-1]/(2.0*Pi)*nper) + 8;
     if (want > dyn->size) {
       Dynamics_push(dynp, want + 16);
       dyn = *dynp;
@@ -3199,7 +3216,16 @@ int eob_dyn_postadiabatic_ecc(Dynamics **dynp, int *n_pa)
     dyn->store = 1; dyn->noflx = 1;
     double t = t_rec0;
     pa->rec_nseed = 0;   /* no anomaly seed from earlier calls */
-    int k = 0;
+    /* samples per period never below ECCPA_NPER_FLOOR, or below Eq. (C9) at largest e of run
+       if that is smaller */
+    int nper_floor = ECCPA_NPER_MIN;
+    for (int j = 0; j < n; j++) {
+      const int nj = eob_eccpa_nper(pa->data[ECCPA_EVO_E_GEO][j]);
+      if (nj > nper_floor) nper_floor = nj;
+    }
+    if (nper_floor > nper) nper_floor = nper;
+    if (nper_floor > ECCPA_NPER_FLOOR) nper_floor = ECCPA_NPER_FLOOR;
+    int k = 0, q = 0;
     for (; t < pa->time[n-1]; k++) {
       /* want is only an estimate: phi oscillates around its mean by O(e) */
       if (k == dyn->size) {
@@ -3225,7 +3251,14 @@ int eob_dyn_postadiabatic_ecc(Dynamics **dynp, int *n_pa)
           ? (pa->pphi * pa->A * ucr * ucr) / (EOBPars->nu * pa->H * pa->Heff_orb) : pa->Omg;
       }
       dyn->data[EOB_E0][k]     = EOBPars->nu * pa->H;
-      /* step by a fixed fraction of current orbital period */
+      /* samples per period from Eq. (C9) at larger e of secular interval holding t, since
+         orbit circularises and later orbits need fewer */
+      while (q + 1 < n && pa->time[q + 1] <= t) q++;
+      const double e_loc = (q + 1 < n) ? fmax(pa->data[ECCPA_EVO_E_GEO][q], pa->data[ECCPA_EVO_E_GEO][q + 1])
+                                       : pa->data[ECCPA_EVO_E_GEO][q];
+      int nper_use = eob_eccpa_nper(e_loc);
+      if (nper_use > nper) nper_use = nper;
+      if (nper_use < nper_floor) nper_use = nper_floor;
       t += (pa->Omg > 0.0) ? 2.0*Pi/(pa->Omg*nper_use) : span/want;
     }
     nrec = k;
