@@ -2100,9 +2100,174 @@ static void eccpa_maps_tay(const PostAdDynamics *pa, double pphi, double pphi_di
 }
 
 /**
+ * Function: eob_eccpa_dF_order2
+ * -----------------------------
+ *   Second-order pass, F and frequencies at cbar + c~(1) and at cbar - c~(1) on each node.
+ *   dF^(2) = [F(+) - F(-)]/2. domega^(2) gets [omega(+) + omega(-)]/2 - omega, its part
+ *   quadratic in c~(1).
+ *
+ *   @param[in,out] pa       : struct, mean orbit with first-order parts and stencil
+ *   @param[in,out] pa_nbr   : scratch struct for displaced states
+ *   @param[in]     pphi, alpha, beta : mean state
+ *   @param[in]     nnodes   : number of nodes
+ *   @param[in]     dyn      : Dynamics structure
+ *   @param[out]    dX1      : dX^(1) on nodes, Eq. (B6)
+ *   @param[out]    dF, domega, dF_th : [2] gets dF^(2) of rates, of frequencies, of angle rates on nodes
+ *   @param[out]    mean_dF, Fbar_th  : [2] gets time average of dF^(2), and Fbar^(2)_theta of Eq. (B1)
+ *   @return  0 on success
+ */
+int eob_eccpa_dF_order2(PostAdDynamics *pa, PostAdDynamics *pa_nbr, double pphi, double alpha, double beta,
+                        int nnodes, Dynamics *dyn, double *dX1,
+                        double dF[][ECCPA_C_N][ECCPA_NODES_DIM], double domega[][ECCPA_TH_N][ECCPA_NODES_DIM],
+                        double dF_th[][ECCPA_TH_N][ECCPA_NODES_DIM], double mean_dF[][ECCPA_C_N], double Fbar_th[][ECCPA_TH_N])
+{
+  const double node_spacing = 2.0*Pi/nnodes;
+  const double P_r = pa->P_r, n_rad = pa->omega[ECCPA_TH_LAMBDA_MEAN];
+  const double cbar[ECCPA_C_N] = { pphi, alpha, beta };
+  double sum_dF[ECCPA_C_N] = { 0.0, 0.0, 0.0 }, sum_th[ECCPA_TH_N] = { 0.0, 0.0 };
+
+  for (int idx_node = 0; idx_node < nnodes; idx_node++) {
+    /* dX^(1), Eq. (B6) [eq:dX_eq] */
+    const double dX = (pa->node[ECCPA_NODE_DTDX][idx_node] > 0.0)
+                    ? (pa->thtilde1[ECCPA_TH_LAMBDA_MEAN][idx_node] - pa->M_ctilde1[idx_node])
+                      /(n_rad*pa->node[ECCPA_NODE_DTDX][idx_node]) : 0.0;
+    dX1[idx_node] = dX;
+    double F_pm[ECCPA_C_N][2], omega_pm[ECCPA_TH_N][2], F_th_pm[ECCPA_TH_N][2];
+    for (int sg = 0; sg < 2; sg++) {
+      const double sign = sg ? -1.0 : 1.0;
+      double c_disp[ECCPA_C_N];
+      for (int mu = 0; mu < ECCPA_C_N; mu++) c_disp[mu] = cbar[mu] + sign*pa->ctilde1[mu][idx_node];
+      const double X_disp = pa->node[ECCPA_NODE_X][idx_node] + sign*dX;
+      if (eob_eccpa_cons_orbit(pa_nbr, c_disp[ECCPA_C_PPHI],
+                               sqrt(c_disp[ECCPA_C_ALPHA]*c_disp[ECCPA_C_ALPHA] + c_disp[ECCPA_C_BETA]*c_disp[ECCPA_C_BETA]),
+                               dyn, ECCPA_ORB_CUR)
+          || eob_eccpa_cons_sample_point(pa_nbr, ECCPA_ORB_CUR, c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA],
+                                         X_disp, 1, dyn)) return 1;
+      for (int mu = 0; mu < ECCPA_C_N; mu++) F_pm[mu][sg] = pa_nbr->F[mu];
+
+      /* n, omega and F_Lambda, F_lambda at this state, from stencil */
+      EccMapCoefs mc, mc_pphi_nbr, mc_ra2_nbr;
+      const double r_a_disp = pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_A];
+      const double r_c_disp = pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C];
+      double h_pphi_mc, dra2_mc;
+      const double peri_disp = eccpa_peri_angle(c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA]);
+      eccpa_maps_tay(pa, pphi, c_disp[ECCPA_C_PPHI], r_a_disp, r_c_disp, &mc, &mc_pphi_nbr, &mc_ra2_nbr, &h_pphi_mc, &dra2_mc);
+      double F_th[ECCPA_TH_N];
+      eccpa_phase_forcing(&mc, &mc_pphi_nbr, &mc_ra2_nbr, h_pphi_mc, dra2_mc, r_a_disp, X_disp - peri_disp, X_disp,
+                          c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA],
+                          F_pm[ECCPA_C_PPHI][sg], F_pm[ECCPA_C_ALPHA][sg], F_pm[ECCPA_C_BETA][sg], NULL, 0.0, 0.0, F_th, NULL);
+      for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
+        omega_pm[idx_th][sg] = mc.omega[idx_th];
+        F_th_pm[idx_th][sg]  = F_th[idx_th];
+      }
+    }
+
+    const double dt = pa->node[ECCPA_NODE_DTDX][idx_node]*node_spacing;
+    for (int mu = 0; mu < ECCPA_C_N; mu++) {
+      dF[2][mu][idx_node] = 0.5*(F_pm[mu][0] - F_pm[mu][1]);
+      sum_dF[mu] += dF[2][mu][idx_node]*dt;
+    }
+    for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
+      domega[2][idx_th][idx_node] = 0.5*(omega_pm[idx_th][0] + omega_pm[idx_th][1]) - pa->omega[idx_th];
+      dF_th[2][idx_th][idx_node]  = 0.5*(F_th_pm[idx_th][0] - F_th_pm[idx_th][1]);
+      sum_th[idx_th] += (domega[2][idx_th][idx_node] + dF_th[2][idx_th][idx_node])*dt;
+    }
+  }
+  for (int mu = 0; mu < ECCPA_C_N; mu++) mean_dF[2][mu] = sum_dF[mu]/P_r;
+  for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) Fbar_th[2][idx_th] = sum_th[idx_th]/P_r;
+  return 0;
+}
+
+/**
+ * Function: eob_eccpa_dF_order3
+ * -----------------------------
+ *   Third-order pass, F and frequencies at cbar + c~(1) + c~(2) on each node.
+ *   dF^(3) = F there - F on mean orbit - dF^(2).
+ *   domega^(3) = omega there - omega on mean orbit - domega^(1) - domega^(2).
+ *
+ *   @param[in,out] pa       : struct, mean orbit with first- and second-order parts and stencil
+ *   @param[in,out] pa_nbr   : scratch struct for displaced states
+ *   @param[in]     pphi, alpha, beta : mean state
+ *   @param[in]     nnodes   : number of nodes
+ *   @param[in]     want_th  : also domega, dF_th, which S^(3) needs
+ *   @param[in]     dyn      : Dynamics structure
+ *   @param[in]     dX1      : dX^(1) on nodes
+ *   @param[in,out] dF, domega, dF_th : [3] gets third order on nodes, lower orders are read
+ *   @param[out]    mean_dF, Fbar_th  : [3] gets time average of dF^(3), and Fbar^(3)_theta
+ *   @return  0 on success
+ */
+int eob_eccpa_dF_order3(PostAdDynamics *pa, PostAdDynamics *pa_nbr, double pphi, double alpha, double beta,
+                        int nnodes, int want_th, Dynamics *dyn, const double *dX1,
+                        double dF[][ECCPA_C_N][ECCPA_NODES_DIM], double domega[][ECCPA_TH_N][ECCPA_NODES_DIM],
+                        double dF_th[][ECCPA_TH_N][ECCPA_NODES_DIM], double mean_dF[][ECCPA_C_N], double Fbar_th[][ECCPA_TH_N])
+{
+  const double node_spacing = 2.0*Pi/nnodes;
+  const double P_r = pa->P_r;
+  const double cbar[ECCPA_C_N] = { pphi, alpha, beta };
+  const double r_a = sqrt(alpha*alpha + beta*beta);
+  const double r_c_mean = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C], peri_mean = eccpa_peri_angle(alpha, beta);
+  double sum_dF[ECCPA_C_N] = { 0.0, 0.0, 0.0 }, sum_th[ECCPA_TH_N] = { 0.0, 0.0 };
+  /* for third order: maps on mean orbit, same at every node */
+  EccMapCoefs mc_mean, mc_mean_pphi_nbr, mc_mean_ra2_nbr;
+  double h_pphi_mean = 0.0, dra2_mean = 0.0;
+  if (want_th) eccpa_maps_tay(pa, pphi, pphi, r_a, r_c_mean, &mc_mean, &mc_mean_pphi_nbr, &mc_mean_ra2_nbr, &h_pphi_mean, &dra2_mean);
+
+  for (int idx_node = 0; idx_node < nnodes; idx_node++) {
+    double c_disp[ECCPA_C_N];
+    for (int mu = 0; mu < ECCPA_C_N; mu++)
+      c_disp[mu] = cbar[mu] + pa->ctilde1[mu][idx_node] + pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + mu][idx_node];
+    const double r_a_disp = sqrt(c_disp[ECCPA_C_ALPHA]*c_disp[ECCPA_C_ALPHA] + c_disp[ECCPA_C_BETA]*c_disp[ECCPA_C_BETA]);
+    const double peri_disp = eccpa_peri_angle(c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA]);
+    if (eob_eccpa_cons_orbit(pa_nbr, c_disp[ECCPA_C_PPHI], r_a_disp, dyn, ECCPA_ORB_CUR)) return 1;
+
+    /* X that carries Lambdabar + Lambda~(1) + Lambda~(2), on displaced orbit's own T from
+       stencil's Taylor map, so nonlinear terms of map are kept to second order */
+    double h_pphi_mc, dra2_mc;
+    EccMapCoefs mc, mc_pphi_nbr, mc_ra2_nbr;
+    eccpa_maps_tay(pa, pphi, c_disp[ECCPA_C_PPHI], r_a_disp, pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C],
+                   &mc, &mc_pphi_nbr, &mc_ra2_nbr, &h_pphi_mc, &dra2_mc);
+    const double X_disp = eccpa_X_of_Lam(&mc, r_a_disp, peri_disp,
+                                         pa->mean_node[ECCPA_MEAN_NODE_LAM][idx_node] + pa->thtilde1[ECCPA_TH_LAMBDA_MEAN][idx_node]
+                                         + pa->mean_node[ECCPA_MEAN_NODE_THTILDE2 + ECCPA_TH_LAMBDA_MEAN][idx_node],
+                                         pa->node[ECCPA_NODE_X][idx_node] + dX1[idx_node]);
+    if (eob_eccpa_cons_sample_point(pa_nbr, ECCPA_ORB_CUR, c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA], X_disp, 1, dyn)) return 1;
+
+    /* F_E and F_pphi are averaged with mean orbit's dt/dX, Fa and Fb go to convolution */
+    const double dt = pa->node[ECCPA_NODE_DTDX][idx_node]*node_spacing;
+    for (int mu = 0; mu < ECCPA_C_N; mu++) {
+      dF[3][mu][idx_node] = pa_nbr->F[mu] - pa->node[ECCPA_NODE_F + mu][idx_node] - dF[2][mu][idx_node];
+      sum_dF[mu] += dF[3][mu][idx_node]*dt;
+    }
+    if (!want_th) continue;
+
+    /* third order: F, n, omega, F_theta at this state, from stencil as on mean orbit */
+    double F_th_disp[ECCPA_TH_N], F_th_mean[ECCPA_TH_N];
+    eccpa_phase_forcing(&mc, &mc_pphi_nbr, &mc_ra2_nbr, h_pphi_mc, dra2_mc, r_a_disp, X_disp - peri_disp, X_disp,
+                        c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA],
+                        pa_nbr->F[ECCPA_C_PPHI], pa_nbr->F[ECCPA_C_ALPHA], pa_nbr->F[ECCPA_C_BETA], NULL, 0.0, 0.0, F_th_disp, NULL);
+    /* mean orbit, with maps computed once before loop */
+    const double X0 = pa->node[ECCPA_NODE_X][idx_node];
+    eccpa_phase_forcing(&mc_mean, &mc_mean_pphi_nbr, &mc_mean_ra2_nbr, h_pphi_mean, dra2_mean, r_a, X0 - peri_mean, X0,
+                        alpha, beta, pa->node[ECCPA_NODE_F + ECCPA_C_PPHI][idx_node],
+                        pa->node[ECCPA_NODE_F + ECCPA_C_ALPHA][idx_node], pa->node[ECCPA_NODE_F + ECCPA_C_BETA][idx_node],
+                        NULL, 0.0, 0.0, F_th_mean, NULL);
+    for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
+      domega[3][idx_th][idx_node] = mc.omega[idx_th] - pa->omega[idx_th] - domega[1][idx_th][idx_node] - domega[2][idx_th][idx_node];
+      dF_th[3][idx_th][idx_node]  = (F_th_disp[idx_th] - F_th_mean[idx_th]) - dF_th[2][idx_th][idx_node];
+      sum_th[idx_th] += (domega[3][idx_th][idx_node] + dF_th[3][idx_th][idx_node])*dt;
+    }
+  }
+  for (int mu = 0; mu < ECCPA_C_N; mu++) mean_dF[3][mu] = sum_dF[mu]/P_r;
+  for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) Fbar_th[3][idx_th] = sum_th[idx_th]/P_r;
+  return 0;
+}
+
+/**
  * Function: eob_eccpa_rates_higher
  * --------------------------------
  *   Higher-order rates and oscillating parts of App. B on mean orbit, up to orders needed.
+ *   Each order ord takes a displaced pass for dF^(ord) and Fbar^(ord), then D^(ord-1) of
+ *   first-order parts, Eq. (B3), then sources S^(ord), Eq. (B2).
  *   S^(3) terms that need neighbouring checkpoints are added in eob_eccpa_corr_build.
  *   With rates, pa->Fbar = Fbar^(1) + Fbarcorr; c~(2), theta~(2), S^(3) go to pa->mean_node.
  *
@@ -2121,23 +2286,19 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double pphi, double alpha, double
   pa->s3_ok = 0;
   /* needed by map and rate orders */
   const int map = EOBPars->postadiabatic_dynamics_ecc_map, rate = EOBPars->postadiabatic_dynamics_ecc_rate;
-  const int want_osc2  = !rates || map >= 2 || rate >= 3;
-  const int want_pass2 = rates && (rate >= 3 || map >= 3);
-  int want_S3 = rates && map >= 3;   /* dropped if a third-order piece can't be built */
+  const int ord_max = (rates && (rate >= 3 || map >= 3)) ? 3 : 2;
+  /* want_S[ord] = 1 if S^(ord) is needed; S^(3) is dropped if a third-order piece can't be built */
+  int want_S[ECCPA_ORDER_MAX+1] = { 0, 0, !rates || map >= 2 || rate >= 3, rates && map >= 3 };
   if (eob_eccpa_osc1(pa, pphi, alpha, beta, 0, dyn)) return 1;
   const int nnodes = pa->osc1_nnodes;
   if (nnodes < 4) return 0;                       /* nothing to displace against */
 
-  const double node_spacing = 2.0*Pi/nnodes;
   const double P_r = pa->P_r, n_rad = pa->omega[ECCPA_TH_LAMBDA_MEAN];
-  const double omega[ECCPA_TH_N] = { pa->omega[ECCPA_TH_LAMBDA_MEAN], pa->omega[ECCPA_TH_AZIMUTH] };
-  const double Fbar1_th[ECCPA_TH_N] = { pa->Fbar_th[ECCPA_TH_LAMBDA_MEAN], pa->Fbar_th[ECCPA_TH_AZIMUTH] };
-  const double Fbar1[ECCPA_C_N] = { pa->Fbar[ECCPA_C_PPHI], pa->Fbar[ECCPA_C_ALPHA], pa->Fbar[ECCPA_C_BETA] };
-  const double dalpha_dpphi = pa->dc_dpphi[ECCPA_C_ALPHA], dbeta_dpphi = pa->dc_dpphi[ECCPA_C_BETA];
-  const double domega_dpphi[ECCPA_TH_N] = { pa->domega_dpphi[ECCPA_TH_LAMBDA_MEAN], pa->domega_dpphi[ECCPA_TH_AZIMUTH] };
-  const double domega_dra2[ECCPA_TH_N] = { pa->domega_dra2[ECCPA_TH_LAMBDA_MEAN], pa->domega_dra2[ECCPA_TH_AZIMUTH] };
   const double r_a = sqrt(alpha*alpha + beta*beta);
   const double cbar[ECCPA_C_N] = { pphi, alpha, beta };
+  /* Fbar[ord] = Fbar^(ord) */
+  double Fbar[ECCPA_ORDER_MAX+1][ECCPA_C_N] = {{ 0.0 }};
+  for (int mu = 0; mu < ECCPA_C_N; mu++) Fbar[1][mu] = pa->Fbar[mu];
 
   /* neighbours and displaced states in pa_nbr, pa keeps mean state */
   PostAdDynamics *pa_nbr = NULL;
@@ -2151,10 +2312,6 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double pphi, double alpha, double
     eccpa_Tmap(&pa->map_coefs, r_a, 2.0*Pi*(idx_node + 0.5)/nnodes, &T, NULL);
     pa->mean_node[ECCPA_MEAN_NODE_LAM][idx_node] = pa->node[ECCPA_NODE_X][idx_node] + T;
   }
-
-  /* mean orbit's r_c and periastron, for third order; kappa_m for convolutions of z
-     corrections below is in pa, from first-order rates */
-  const double r_c_mean = pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C], peri_mean = eccpa_peri_angle(alpha, beta);
 
   /* map coefs of displaced states from a 6-orb stencil in (pphi, U) */
   double hst_pphi = 0.0, hst_ra2 = 0.0;
@@ -2187,100 +2344,68 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double pphi, double alpha, double
                                       &pa->map_coefs_fd[idx_st]))
       goto out;
 
-  /* first pass: +-c~(1); half-diff = dF^(2), half-sum = quadratic part */
-  double dF2[ECCPA_C_N][ECCPA_NODES_DIM];
-  double domega2_quad[ECCPA_TH_N][ECCPA_NODES_DIM], dF2_th[ECCPA_TH_N][ECCPA_NODES_DIM];
-  double dX1[ECCPA_NODES_DIM];
-  double sum_domega2[ECCPA_TH_N] = { 0.0, 0.0 }, sum_dF2_th[ECCPA_TH_N] = { 0.0, 0.0 };
-  /* sum_dF2 = P_r Fbar^(2), time average of dF^(2) not yet divided by P_r */
-  double sum_dF2[ECCPA_C_N] = { 0.0, 0.0, 0.0 };
-
-  for (int idx_node = 0; idx_node < nnodes; idx_node++) {
-    /* dX^(1), Eq. (B6) [eq:dX_eq] */
-    const double dX = (pa->node[ECCPA_NODE_DTDX][idx_node] > 0.0)
-                    ? (pa->thtilde1[ECCPA_TH_LAMBDA_MEAN][idx_node] - pa->M_ctilde1[idx_node])
-                      /(n_rad*pa->node[ECCPA_NODE_DTDX][idx_node]) : 0.0;
-    dX1[idx_node] = dX;
-    double F_pm[ECCPA_C_N][2], omega_pm[ECCPA_TH_N][2], F_th_pm[ECCPA_TH_N][2];
-    for (int sg = 0; sg < 2; sg++) {
-      const double sign = sg ? -1.0 : 1.0;
-      double c_disp[ECCPA_C_N];
-      for (int mu = 0; mu < ECCPA_C_N; mu++) c_disp[mu] = cbar[mu] + sign*pa->ctilde1[mu][idx_node];
-      const double X_disp = pa->node[ECCPA_NODE_X][idx_node] + sign*dX;
-      if (eob_eccpa_cons_orbit(pa_nbr, c_disp[ECCPA_C_PPHI],
-                               sqrt(c_disp[ECCPA_C_ALPHA]*c_disp[ECCPA_C_ALPHA] + c_disp[ECCPA_C_BETA]*c_disp[ECCPA_C_BETA]),
-                               dyn, ECCPA_ORB_CUR)
-          || eob_eccpa_cons_sample_point(pa_nbr, ECCPA_ORB_CUR, c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA],
-                                         X_disp, 1, dyn)) goto out;
-      for (int mu = 0; mu < ECCPA_C_N; mu++) F_pm[mu][sg] = pa_nbr->F[mu];
-
-      /* n, omega and F_Lambda, F_lambda at this state, from stencil */
-      EccMapCoefs mc, mc_pphi_nbr, mc_ra2_nbr;
-      const double r_a_disp = pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_A];
-      const double r_c_disp = pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C];
-      double h_pphi_mc, dra2_mc;
-      const double peri_disp = eccpa_peri_angle(c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA]);
-      eccpa_maps_tay(pa, pphi, c_disp[ECCPA_C_PPHI], r_a_disp, r_c_disp, &mc, &mc_pphi_nbr, &mc_ra2_nbr, &h_pphi_mc, &dra2_mc);
-      double F_th[ECCPA_TH_N];
-      eccpa_phase_forcing(&mc, &mc_pphi_nbr, &mc_ra2_nbr, h_pphi_mc, dra2_mc, r_a_disp, X_disp - peri_disp, X_disp,
-                          c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA],
-                          F_pm[ECCPA_C_PPHI][sg], F_pm[ECCPA_C_ALPHA][sg], F_pm[ECCPA_C_BETA][sg], NULL, 0.0, 0.0, F_th, NULL);
-      for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
-        omega_pm[idx_th][sg] = mc.omega[idx_th];
-        F_th_pm[idx_th][sg]  = F_th[idx_th];
-      }
-    }
-
-    const double dt = pa->node[ECCPA_NODE_DTDX][idx_node]*node_spacing;
-    for (int mu = 0; mu < ECCPA_C_N; mu++) dF2[mu][idx_node] = 0.5*(F_pm[mu][0] - F_pm[mu][1]);
-    for (int mu = 0; mu < ECCPA_C_N; mu++) sum_dF2[mu] += dF2[mu][idx_node]*pa->node[ECCPA_NODE_DTDX][idx_node]*node_spacing;
-    for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
-      domega2_quad[idx_th][idx_node] = 0.5*(omega_pm[idx_th][0] + omega_pm[idx_th][1]) - omega[idx_th];
-      dF2_th[idx_th][idx_node]  = 0.5*(F_th_pm[idx_th][0] - F_th_pm[idx_th][1]);
-      sum_domega2[idx_th] += domega2_quad[idx_th][idx_node]*dt;
-      sum_dF2_th[idx_th]  += dF2_th[idx_th][idx_node]*dt;
+  /* [ord] of dF of rates, of frequencies, of angle rates, and of sources of Eq. (B2), on nodes */
+  double dF[ECCPA_ORDER_MAX+1][ECCPA_C_N][ECCPA_NODES_DIM], S[ECCPA_ORDER_MAX+1][ECCPA_C_N][ECCPA_NODES_DIM];
+  double domega[ECCPA_ORDER_MAX+1][ECCPA_TH_N][ECCPA_NODES_DIM], dF_th[ECCPA_ORDER_MAX+1][ECCPA_TH_N][ECCPA_NODES_DIM];
+  double S_th[ECCPA_ORDER_MAX+1][ECCPA_TH_N][ECCPA_NODES_DIM];
+  /* [ord] of time average of dF and of Fbar^(ord)_theta */
+  double mean_dF[ECCPA_ORDER_MAX+1][ECCPA_C_N], Fbar_th[ECCPA_ORDER_MAX+1][ECCPA_TH_N];
+  /* first order written as higher ones, S^(1) = F - Fbar^(1), domega^(1) = omega_,mu c~(1) */
+  for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
+    Fbar_th[1][idx_th] = pa->Fbar_th[idx_th];
+    for (int idx_node = 0; idx_node < nnodes; idx_node++) {
+      domega[1][idx_th][idx_node] = eccpa_dfreq(pa->domega_dpphi[idx_th], pa->domega_dra2[idx_th], alpha, beta,
+                                            pa->ctilde1[ECCPA_C_PPHI][idx_node],
+                                            pa->ctilde1[ECCPA_C_ALPHA][idx_node],
+                                            pa->ctilde1[ECCPA_C_BETA][idx_node]);
+      S_th[1][idx_th][idx_node] = domega[1][idx_th][idx_node] + pa->F_th[idx_th][idx_node] - Fbar_th[1][idx_th];
     }
   }
+  for (int mu = 0; mu < ECCPA_C_N; mu++)
+    for (int idx_node = 0; idx_node < nnodes; idx_node++) S[1][mu][idx_node] = pa->node[ECCPA_NODE_F + mu][idx_node] - Fbar[1][mu];
 
-  /* Fbar^(2)_Lambda and Fbar^(2)_lambda, Eq. (B1) */
-  for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) pa->Fbar2_th[idx_th] = (sum_domega2[idx_th] + sum_dF2_th[idx_th])/P_r;
+  const double scale[ECCPA_C_N] = { fabs(pphi), pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C], pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C] };
+  double dX1[ECCPA_NODES_DIM];
 
-  /* second order of z rate alone, by same convolution as first order */
-  double Fbar2_z[2] = { 0.0, 0.0 };
-  if (rates)
-    eccpa_convolve(dF2[ECCPA_C_ALPHA], dF2[ECCPA_C_BETA], pa->node[ECCPA_NODE_X], nnodes, pa->kappa_re, pa->kappa_im, alpha, beta, n_rad,
-                   &Fbar2_z[0], &Fbar2_z[1]);
+  for (int ord = 2; ord <= ord_max; ord++) {
+    /* displaced pass gives dF^(ord), domega^(ord) on nodes and Fbar^(ord)_theta, Eq. (B1) */
+    if (ord == 2) {
+      if (eob_eccpa_dF_order2(pa, pa_nbr, pphi, alpha, beta, nnodes, dyn, dX1, dF, domega, dF_th, mean_dF, Fbar_th)) goto out;
+    } else {
+      if (eob_eccpa_dF_order3(pa, pa_nbr, pphi, alpha, beta, nnodes, want_S[ord], dyn, dX1,
+                              dF, domega, dF_th, mean_dF, Fbar_th)) goto out;
+    }
+    /* Fbar^(ord), z part by same convolution as first order */
+    Fbar[ord][ECCPA_C_PPHI] = mean_dF[ord][ECCPA_C_PPHI];
+    if (rates)
+      eccpa_convolve(dF[ord][ECCPA_C_ALPHA], dF[ord][ECCPA_C_BETA], pa->node[ECCPA_NODE_X], nnodes, pa->kappa_re, pa->kappa_im,
+                     alpha, beta, n_rad, &Fbar[ord][ECCPA_C_ALPHA], &Fbar[ord][ECCPA_C_BETA]);
+    if (!want_S[ord]) continue;
 
-  /* D^(1), D^(2) of first-order parts, Eq. (B3), centred diffs along evolution */
-  const double h_pphi = dpphi_rel_osc*fabs(pphi);
-  if (!(h_pphi > 0.0)) goto out;
-  const double Fbar2[ECCPA_C_N] = { sum_dF2[ECCPA_C_PPHI]/P_r, Fbar2_z[0], Fbar2_z[1] };
-  /* D^(2)'s step: largest relative change of three elements is dpphi_rel_osc */
-  const double scale[ECCPA_C_N] = { fabs(pphi), r_c_mean, r_c_mean };
-  double rel = fabs(Fbar2[ECCPA_C_PPHI])/scale[ECCPA_C_PPHI];
-  for (int mu = 1; mu < ECCPA_C_N; mu++)
-    if (fabs(Fbar2[mu])/scale[mu] > rel) rel = fabs(Fbar2[mu])/scale[mu];
-  const double h2 = (rel > 0.0) ? dpphi_rel_osc/rel : 0.0;
-  const double h_d[2] = { h_pphi, h2 }, fac_d[2] = { Fbar1[ECCPA_C_PPHI], 1.0 };
-  const double v_d[2][ECCPA_C_N] = { { 1.0, dalpha_dpphi, dbeta_dpphi },
-                                     { Fbar2[ECCPA_C_PPHI], Fbar2[ECCPA_C_ALPHA], Fbar2[ECCPA_C_BETA] } };
-  /* Dc[d], Dth[d] are D^(d+1) of c~(1), theta~(1) on nodes */
-  double Dc[2][ECCPA_C_N][ECCPA_NODES_DIM] = {{{0.0}}}, Dth[2][ECCPA_TH_N][ECCPA_NODES_DIM] = {{{0.0}}};
-
-  const int want_D[2] = { want_osc2, want_S3 && h2 > 0.0 };   /* D^(2) needs D^(1)'s orders */
-  for (int idx_D = 0; idx_D < 2; idx_D++) {
-    if (!want_D[idx_D]) break;
-    for (int sg = 0; sg < 2; sg++) {
+    /* D^(ord-1) of first-order parts, Eq. (B3), centred diffs along Fbar^(ord-1).
+       D^(1) steps pphi by dpphi_rel_osc; D^(2)'s step: largest relative change of three
+       elements is dpphi_rel_osc */
+    double Dc[ECCPA_C_N][ECCPA_NODES_DIM] = {{ 0.0 }}, Dth[ECCPA_TH_N][ECCPA_NODES_DIM] = {{ 0.0 }};
+    double h = 0.0;
+    if (ord == 2) {
+      if (Fbar[1][ECCPA_C_PPHI] != 0.0) h = dpphi_rel_osc*fabs(pphi)/Fbar[1][ECCPA_C_PPHI];
+    } else {
+      double rel = 0.0;
+      for (int mu = 0; mu < ECCPA_C_N; mu++)
+        if (fabs(Fbar[ord-1][mu])/scale[mu] > rel) rel = fabs(Fbar[ord-1][mu])/scale[mu];
+      if (rel > 0.0) h = dpphi_rel_osc/rel;
+    }
+    for (int sg = 0; h != 0.0 && sg < 2; sg++) {
       /* neighbour state */
       const double sign = sg ? -1.0 : 1.0;
       double c_nbr[ECCPA_C_N];
-      for (int mu = 0; mu < ECCPA_C_N; mu++) c_nbr[mu] = cbar[mu] + sign*h_d[idx_D]*v_d[idx_D][mu];
+      for (int mu = 0; mu < ECCPA_C_N; mu++) c_nbr[mu] = cbar[mu] + sign*h*Fbar[ord-1][mu];
       /* its first-order parts on same N nodes, checked because a wrong derivative gives a
          plausible higher-order rate, not an error */
       if (eob_eccpa_osc1(pa_nbr, c_nbr[ECCPA_C_PPHI], c_nbr[ECCPA_C_ALPHA], c_nbr[ECCPA_C_BETA], nnodes, dyn)
           || pa_nbr->osc1_nnodes != nnodes) {
-        if (idx_D == 0) goto out;
-        want_S3 = 0;
+        if (ord == 2) goto out;
+        want_S[ord] = 0;
         break;
       }
       const double r_a_nbr = sqrt(c_nbr[ECCPA_C_ALPHA]*c_nbr[ECCPA_C_ALPHA] + c_nbr[ECCPA_C_BETA]*c_nbr[ECCPA_C_BETA]);
@@ -2289,155 +2414,69 @@ int eob_eccpa_rates_higher(PostAdDynamics *pa, double pphi, double alpha, double
       for (int idx_node = 0; idx_node < nnodes; idx_node++) {
         /* at node's Lambdabar */
         const double X_nbr = eccpa_X_of_Lam(&pa_nbr->map_coefs, r_a_nbr, peri_nbr, pa->mean_node[ECCPA_MEAN_NODE_LAM][idx_node],
-                                         pa->node[ECCPA_NODE_X][idx_node]);
+                                            pa->node[ECCPA_NODE_X][idx_node]);
         double osc1_nbr[ECCPA_OSC_N];
         eccpa_osc1_at(pa_nbr, X_nbr - peri_nbr, osc1_nbr);
         double ctilde1_nbr[ECCPA_C_N];
         ctilde1_nbr[ECCPA_C_PPHI] = osc1_nbr[ECCPA_OSC_PPHI];
         eccpa_from_peri(osc1_nbr[ECCPA_OSC_Z_RE], osc1_nbr[ECCPA_OSC_Z_IM], cw, sw, &ctilde1_nbr[ECCPA_C_ALPHA], &ctilde1_nbr[ECCPA_C_BETA]);
         /* centred difference */
-        for (int mu = 0; mu < ECCPA_C_N; mu++)
-          Dc[idx_D][mu][idx_node] += sign*fac_d[idx_D]*ctilde1_nbr[mu]/(2.0*h_d[idx_D]);
-        for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++)
-          Dth[idx_D][idx_th][idx_node] += sign*fac_d[idx_D]*osc1_nbr[ECCPA_OSC_TH + idx_th]/(2.0*h_d[idx_D]);
+        for (int mu = 0; mu < ECCPA_C_N; mu++) Dc[mu][idx_node] += sign*ctilde1_nbr[mu]/(2.0*h);
+        for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) Dth[idx_th][idx_node] += sign*osc1_nbr[ECCPA_OSC_TH + idx_th]/(2.0*h);
       }
     }
-  }
+    if (!want_S[ord]) continue;
 
-  /* Kept for third order are sources S^(2) (derivative of an oscillating part along
-     Lambdabar is its source over n) and n_,mu c~(1), n_,mu c~(2), and same for omega. */
-  double S2[ECCPA_C_N][ECCPA_NODES_DIM], S2_th[ECCPA_TH_N][ECCPA_NODES_DIM];
-  double domega1[ECCPA_TH_N][ECCPA_NODES_DIM], domega2_lin[ECCPA_TH_N][ECCPA_NODES_DIM];
-  /* -- second-order oscillating parts, from S^(2) of Eq. (B2) --------------------------------
-     sources average to zero by construction, so primitive only removes roundoff. */
-  if (want_osc2) {
-    for (int mu = 0; mu < ECCPA_C_N; mu++) {
-      const double mean_dF2 = sum_dF2[mu]/P_r;
-      for (int idx_node = 0; idx_node < nnodes; idx_node++)
-        S2[mu][idx_node] = dF2[mu][idx_node] - mean_dF2 - Dc[0][mu][idx_node]
-                  - (pa->node[ECCPA_NODE_F + mu][idx_node] - Fbar1[mu])/n_rad*Fbar1_th[ECCPA_TH_LAMBDA_MEAN];
-      eccpa_osc_primitive(S2[mu], pa->node[ECCPA_NODE_DTDX], nnodes, P_r, pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + mu]);
-    }
-    /* theta~(2), Eq. (B5) */
-    for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
+    /* S^(ord), Eq. (B2). Derivative of an oscillating part along Lambdabar is its source
+       over n, so lower sources come with Fbar_Lambda of complementary order */
+    for (int mu = 0; mu < ECCPA_C_N; mu++)
       for (int idx_node = 0; idx_node < nnodes; idx_node++) {
-        domega1[idx_th][idx_node] = eccpa_dfreq(domega_dpphi[idx_th], domega_dra2[idx_th], alpha, beta,
-                                                pa->ctilde1[ECCPA_C_PPHI][idx_node],
-                                                pa->ctilde1[ECCPA_C_ALPHA][idx_node],
-                                                pa->ctilde1[ECCPA_C_BETA][idx_node]);
-        domega2_lin[idx_th][idx_node] = eccpa_dfreq(domega_dpphi[idx_th], domega_dra2[idx_th], alpha, beta,
-                                        pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + ECCPA_C_PPHI][idx_node],
-                                        pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + ECCPA_C_ALPHA][idx_node],
-                                        pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + ECCPA_C_BETA][idx_node]);
-        S2_th[idx_th][idx_node] = domega2_quad[idx_th][idx_node] + domega2_lin[idx_th][idx_node] + dF2_th[idx_th][idx_node]
-                                  - pa->Fbar2_th[idx_th]
-                     - Dth[0][idx_th][idx_node]
-                     - (domega1[idx_th][idx_node] + pa->F_th[idx_th][idx_node] - Fbar1_th[idx_th])/n_rad*Fbar1_th[ECCPA_TH_LAMBDA_MEAN];
+        S[ord][mu][idx_node] = dF[ord][mu][idx_node] - mean_dF[ord][mu] - Dc[mu][idx_node];
+        for (int low = 1; low < ord; low++)
+          S[ord][mu][idx_node] -= S[low][mu][idx_node]/n_rad*Fbar_th[ord-low][ECCPA_TH_LAMBDA_MEAN];
       }
-      eccpa_osc_primitive(S2_th[idx_th], pa->node[ECCPA_NODE_DTDX], nnodes, P_r, pa->mean_node[ECCPA_MEAN_NODE_THTILDE2 + idx_th]);
-    }
-  }
-
-  if (rates)
-    for (int mu = 0; mu < ECCPA_C_N; mu++) pa->Fbar2[mu] = Fbar2[mu];
-  if (want_pass2) {
-    /* -- second pass: each node at cbar + c~(1) + c~(2) ----------------------------------------- */
-    double omega_disp[ECCPA_TH_N][ECCPA_NODES_DIM];
-    double F_th_disp[ECCPA_TH_N][ECCPA_NODES_DIM], F_th_mean[ECCPA_TH_N][ECCPA_NODES_DIM];
-    double sum_dF23_pphi = 0.0;
-    double dF23[ECCPA_C_N][ECCPA_NODES_DIM];   /* rates at displaced state minus mean orbit's */
-    /* for third order: maps on mean orbit, same at every node */
-    EccMapCoefs mc_mean, mc_mean_pphi_nbr, mc_mean_ra2_nbr;
-    double h_pphi_mean = 0.0, dra2_mean = 0.0;
-    if (want_S3) eccpa_maps_tay(pa, pphi, pphi, r_a, r_c_mean, &mc_mean, &mc_mean_pphi_nbr, &mc_mean_ra2_nbr, &h_pphi_mean, &dra2_mean);
-    for (int idx_node = 0; idx_node < nnodes; idx_node++) {
-      double c_disp[ECCPA_C_N];
+    /* c~(2) and with it omega_,mu c~(2), rest of domega^(2), Eq. (B5).
+       sources average to zero by construction, so primitive only removes roundoff. */
+    if (ord == 2) {
       for (int mu = 0; mu < ECCPA_C_N; mu++)
-        c_disp[mu] = cbar[mu] + pa->ctilde1[mu][idx_node] + pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + mu][idx_node];
-      const double r_a_disp = sqrt(c_disp[ECCPA_C_ALPHA]*c_disp[ECCPA_C_ALPHA] + c_disp[ECCPA_C_BETA]*c_disp[ECCPA_C_BETA]);
-      const double peri_disp = eccpa_peri_angle(c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA]);
-      if (eob_eccpa_cons_orbit(pa_nbr, c_disp[ECCPA_C_PPHI], r_a_disp, dyn, ECCPA_ORB_CUR)) goto out;
-
-      /* X that carries Lambdabar + Lambda~(1) + Lambda~(2), on displaced orbit's own T from
-         stencil's Taylor map, so nonlinear terms of map are kept to second order */
-      double h_pphi_mc, dra2_mc;
-      EccMapCoefs mc, mc_pphi_nbr, mc_ra2_nbr;
-      eccpa_maps_tay(pa, pphi, c_disp[ECCPA_C_PPHI], r_a_disp, pa_nbr->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C],
-                     &mc, &mc_pphi_nbr, &mc_ra2_nbr, &h_pphi_mc, &dra2_mc);
-      const double X_disp = eccpa_X_of_Lam(&mc, r_a_disp, peri_disp,
-                                        pa->mean_node[ECCPA_MEAN_NODE_LAM][idx_node] + pa->thtilde1[ECCPA_TH_LAMBDA_MEAN][idx_node]
-                                        + pa->mean_node[ECCPA_MEAN_NODE_THTILDE2 + ECCPA_TH_LAMBDA_MEAN][idx_node],
-                                        pa->node[ECCPA_NODE_X][idx_node] + dX1[idx_node]);
-      if (eob_eccpa_cons_sample_point(pa_nbr, ECCPA_ORB_CUR, c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA], X_disp, 1, dyn)) goto out;
-
-      /* third order: F, n, omega, F_theta at this state, from stencil as on mean orbit */
-      if (want_S3) {
-        for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) omega_disp[idx_th][idx_node] = mc.omega[idx_th];
-        double F_th[ECCPA_TH_N];
-        {
-          eccpa_phase_forcing(&mc, &mc_pphi_nbr, &mc_ra2_nbr, h_pphi_mc, dra2_mc, r_a_disp, X_disp - peri_disp, X_disp, c_disp[ECCPA_C_ALPHA], c_disp[ECCPA_C_BETA],
-                              pa_nbr->F[ECCPA_C_PPHI], pa_nbr->F[ECCPA_C_ALPHA], pa_nbr->F[ECCPA_C_BETA], NULL, 0.0, 0.0, F_th, NULL);
-          for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) F_th_disp[idx_th][idx_node] = F_th[idx_th];
-          /* mean orbit, with maps computed once before loop */
-          const double X0 = pa->node[ECCPA_NODE_X][idx_node];
-          eccpa_phase_forcing(&mc_mean, &mc_mean_pphi_nbr, &mc_mean_ra2_nbr, h_pphi_mean, dra2_mean, r_a, X0 - peri_mean, X0,
-                              alpha, beta, pa->node[ECCPA_NODE_F + ECCPA_C_PPHI][idx_node],
-                              pa->node[ECCPA_NODE_F + ECCPA_C_ALPHA][idx_node], pa->node[ECCPA_NODE_F + ECCPA_C_BETA][idx_node],
-                              NULL, 0.0, 0.0, F_th, NULL);
-          for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) F_th_mean[idx_th][idx_node] = F_th[idx_th];
-        }
-      }
-      /* F_E and F_pphi are averaged with mean orbit's dt/dX, Fa and Fb go to convolution */
-      const double dt = pa->node[ECCPA_NODE_DTDX][idx_node]*node_spacing;
-      for (int mu = 0; mu < ECCPA_C_N; mu++) dF23[mu][idx_node] = pa_nbr->F[mu] - pa->node[ECCPA_NODE_F + mu][idx_node];
-      sum_dF23_pphi += dF23[ECCPA_C_PPHI][idx_node]*dt;
+        eccpa_osc_primitive(S[2][mu], pa->node[ECCPA_NODE_DTDX], nnodes, P_r, pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + mu]);
+      for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++)
+        for (int idx_node = 0; idx_node < nnodes; idx_node++)
+          domega[2][idx_th][idx_node] += eccpa_dfreq(pa->domega_dpphi[idx_th], pa->domega_dra2[idx_th], alpha, beta,
+                                                 pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + ECCPA_C_PPHI][idx_node],
+                                                 pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + ECCPA_C_ALPHA][idx_node],
+                                                 pa->mean_node[ECCPA_MEAN_NODE_CTILDE2 + ECCPA_C_BETA][idx_node]);
     }
-
-    /* S^(3), Eq. (B2), without neighbouring-checkpoint terms */
-    if (want_S3) {
-      double dF3[ECCPA_C_N][ECCPA_NODES_DIM], domega3[ECCPA_TH_N][ECCPA_NODES_DIM], dF3_th[ECCPA_TH_N][ECCPA_NODES_DIM];
-      double Fbar3[ECCPA_C_N] = { 0.0, 0.0, 0.0 }, Fbar3_th[ECCPA_TH_N] = { 0.0, 0.0 };
+    for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++)
       for (int idx_node = 0; idx_node < nnodes; idx_node++) {
-        const double dt = pa->node[ECCPA_NODE_DTDX][idx_node]*node_spacing;
-        for (int mu = 0; mu < ECCPA_C_N; mu++) {
-          dF3[mu][idx_node] = dF23[mu][idx_node] - dF2[mu][idx_node];
-          Fbar3[mu] += dF3[mu][idx_node]*dt;
-        }
-        for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) {
-          domega3[idx_th][idx_node] = omega_disp[idx_th][idx_node] - omega[idx_th] - domega1[idx_th][idx_node]
-                                      - domega2_lin[idx_th][idx_node]
-                                - domega2_quad[idx_th][idx_node];
-          dF3_th[idx_th][idx_node]  = (F_th_disp[idx_th][idx_node] - F_th_mean[idx_th][idx_node]) - dF2_th[idx_th][idx_node];
-          Fbar3_th[idx_th] += (domega3[idx_th][idx_node] + dF3_th[idx_th][idx_node])*dt;
-        }
+        S_th[ord][idx_th][idx_node] = domega[ord][idx_th][idx_node] + dF_th[ord][idx_th][idx_node] - Fbar_th[ord][idx_th]
+                                      - Dth[idx_th][idx_node];
+        for (int low = 1; low < ord; low++)
+          S_th[ord][idx_th][idx_node] -= S_th[low][idx_th][idx_node]/n_rad*Fbar_th[ord-low][ECCPA_TH_LAMBDA_MEAN];
       }
-      for (int mu = 0; mu < ECCPA_C_N; mu++) Fbar3[mu] /= P_r;
-      for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) Fbar3_th[idx_th] /= P_r;
+
+    /* theta~(2), Eq. (B5); S^(3) is kept, its primitive is taken at checkpoints */
+    if (ord == 2) {
+      for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++)
+        eccpa_osc_primitive(S_th[2][idx_th], pa->node[ECCPA_NODE_DTDX], nnodes, P_r, pa->mean_node[ECCPA_MEAN_NODE_THTILDE2 + idx_th]);
+    } else {
       for (int idx_node = 0; idx_node < nnodes; idx_node++) {
-        for (int mu = 0; mu < ECCPA_C_N; mu++)
-          pa->mean_node[ECCPA_MEAN_NODE_S3_C + mu][idx_node] = dF3[mu][idx_node] - Fbar3[mu] - Dc[1][mu][idx_node]
-                               - (pa->node[ECCPA_NODE_F + mu][idx_node] - Fbar1[mu])/n_rad*pa->Fbar2_th[ECCPA_TH_LAMBDA_MEAN]
-                               - S2[mu][idx_node]/n_rad*Fbar1_th[ECCPA_TH_LAMBDA_MEAN];
+        for (int mu = 0; mu < ECCPA_C_N; mu++) pa->mean_node[ECCPA_MEAN_NODE_S3_C + mu][idx_node] = S[3][mu][idx_node];
         for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++)
-          pa->mean_node[ECCPA_MEAN_NODE_S3_TH + idx_th][idx_node] = domega3[idx_th][idx_node] + dF3_th[idx_th][idx_node]
-                                                                    - Fbar3_th[idx_th] - Dth[1][idx_th][idx_node]
-                            - (domega1[idx_th][idx_node] + pa->F_th[idx_th][idx_node]
-                               - Fbar1_th[idx_th])/n_rad*pa->Fbar2_th[ECCPA_TH_LAMBDA_MEAN]
-                            - S2_th[idx_th][idx_node]/n_rad*Fbar1_th[ECCPA_TH_LAMBDA_MEAN];
+          pa->mean_node[ECCPA_MEAN_NODE_S3_TH + idx_th][idx_node] = S_th[3][idx_th][idx_node];
       }
-      pa->s3_ok  = 1;
+      pa->s3_ok = 1;
     }
-
-    /* second pass gives Fbar^(2) + Fbar^(3); z part by same convolution as the
-       first order */
-    pa->Fbarcorr[ECCPA_C_PPHI] = sum_dF23_pphi/P_r;
-    eccpa_convolve(dF23[ECCPA_C_ALPHA], dF23[ECCPA_C_BETA], pa->node[ECCPA_NODE_X], nnodes, pa->kappa_re, pa->kappa_im, alpha, beta, n_rad,
-                   &pa->Fbarcorr[ECCPA_C_ALPHA], &pa->Fbarcorr[ECCPA_C_BETA]);
-  } else {
-    for (int mu = 0; mu < ECCPA_C_N; mu++) pa->Fbarcorr[mu] = pa->Fbar2[mu];
   }
-  /* add to first-order rates, kept in Fbar1 since pa->Fbar is overwritten here */
-  for (int mu = 0; mu < ECCPA_C_N; mu++) pa->Fbar[mu] = Fbar1[mu] + pa->Fbarcorr[mu];
+
+  for (int idx_th = 0; idx_th < ECCPA_TH_N; idx_th++) pa->Fbar2_th[idx_th] = Fbar_th[2][idx_th];
+  if (rates)
+    for (int mu = 0; mu < ECCPA_C_N; mu++) pa->Fbar2[mu] = Fbar[2][mu];
+  /* add to first-order rates */
+  for (int mu = 0; mu < ECCPA_C_N; mu++) {
+    for (int ord = 2; ord <= ord_max; ord++) pa->Fbarcorr[mu] += rates ? Fbar[ord][mu] : 0.0;
+    pa->Fbar[mu] = Fbar[1][mu] + pa->Fbarcorr[mu];
+  }
   pa->dc_dpphi[ECCPA_C_ALPHA] = (pa->Fbar[ECCPA_C_PPHI] != 0.0) ? pa->Fbar[ECCPA_C_ALPHA]/pa->Fbar[ECCPA_C_PPHI] : 0.0;
   pa->dc_dpphi[ECCPA_C_BETA] = (pa->Fbar[ECCPA_C_PPHI] != 0.0) ? pa->Fbar[ECCPA_C_BETA]/pa->Fbar[ECCPA_C_PPHI] : 0.0;
   status = 0;

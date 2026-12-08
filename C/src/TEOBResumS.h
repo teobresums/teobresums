@@ -163,6 +163,7 @@ enum{Ix, Iy, Iz, IN3};
 #define ECCPA_NODES_MAX         (64)      /* max nodes of an orbit average (initial data) */
 #define ECCPA_NODES_DIM         (2*ECCPA_NODES_MAX) /* per-node arrays: gap series uses 2N nodes */
 #define ECCPA_HARMONICS_DIM     (ECCPA_NODES_DIM/2) /* max harmonic of a series on N nodes */
+#define ECCPA_ORDER_MAX         (3)       /* highest order of rates and oscillating parts */
 #define ECCPA_HARMONICS_MAX     (16)      /* harmonics kept in stored series */
 #define ECCPA_NPER_MIN          (2)       /* min samples per orbital period */
 #define ECCPA_NPER_FLOOR        (16)      /* min samples per period of reconstruction, if run starts above it */
@@ -1637,6 +1638,14 @@ int  eob_eccpa_osc1   (PostAdDynamics *pa, double pphi, double alpha, double bet
                        Dynamics *dyn);
 int  eob_eccpa_phases (PostAdDynamics *pa, int nsamples, int n_sub_per_interval, Dynamics *dyn);
 int  eob_eccpa_recon  (PostAdDynamics *pa, int nsamples, double t, Dynamics *dyn);
+int  eob_eccpa_dF_order2 (PostAdDynamics *pa, PostAdDynamics *pa_nbr, double pphi, double alpha, double beta,
+                          int nnodes, Dynamics *dyn, double *dX1,
+                          double dF[][ECCPA_C_N][ECCPA_NODES_DIM], double domega[][ECCPA_TH_N][ECCPA_NODES_DIM],
+                          double dF_th[][ECCPA_TH_N][ECCPA_NODES_DIM], double mean_dF[][ECCPA_C_N], double Fbar_th[][ECCPA_TH_N]);
+int  eob_eccpa_dF_order3 (PostAdDynamics *pa, PostAdDynamics *pa_nbr, double pphi, double alpha, double beta,
+                          int nnodes, int want_th, Dynamics *dyn, const double *dX1,
+                          double dF[][ECCPA_C_N][ECCPA_NODES_DIM], double domega[][ECCPA_TH_N][ECCPA_NODES_DIM],
+                          double dF_th[][ECCPA_TH_N][ECCPA_NODES_DIM], double mean_dF[][ECCPA_C_N], double Fbar_th[][ECCPA_TH_N]);
 int  eob_eccpa_rates_higher (PostAdDynamics *pa, double pphi, double alpha, double beta, int rates,
                              Dynamics *dyn);
 int  eob_eccpa_corr_build   (PostAdDynamics *pa, int nsamples, Dynamics *dyn);
