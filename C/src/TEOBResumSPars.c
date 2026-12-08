@@ -599,6 +599,7 @@ void RDdata_set(RDdata *rd, int model)
   for (int k = 0; k < KMAX; k++) {
     rd->peak22_ok[k]   = 0;
     rd->postpeak_ok[k] = 0;
+    rd->d2A_ok[k]      = 0;
     rd->dt_peak22[k]   = 0.;
     rd->kbase[k]       = -1;
     rd->coef[k]        = (RingdownCoefs) {.kbase = -1};
@@ -656,24 +657,28 @@ void RDdata_set(RDdata *rd, int model)
       break;
     }
     case RINGDOWN_ALBANESI26: {
-      /* all modes at the (2,2) peak, (3,2) spheroidal with mixing */
+      /* all modes at the (2,2) peak, (5,5) 10 M before, (3,2), (4,3) spheroidal with mixing.
+         PLACEHOLDER: (4,3), (5,5) from the Pompili+ 2303.18039 fits, without d2A */
       rd->targets_peak22 = &eob_nqc_point_HM_peak22_Albanesi26;
       rd->coefs_peak22   = &QNMHybridFitCab_HM_Albanesi26;
-      const int modes[] = {0, 1, 3, 4, 8}; // 21, 22, 32, 33, 44
-      rd->knqcpeak22_size = 5;
+      const int modes[] = {0, 1, 3, 4, 7, 8, 13}; // 21, 22, 32, 33, 43, 44, 55
+      rd->knqcpeak22_size = 7;
       for (int i = 0; i < rd->knqcpeak22_size; i++) {
         rd->knqcpeak22[i] = modes[i];
         rd->peak22_ok[modes[i]] = 1;
+        rd->d2A_ok[modes[i]]    = (modes[i] != 7 && modes[i] != 13);
       }
+      rd->dt_peak22[13] = -10.;
       rd->kbase[3] = 1; // 32 mixed with 22
+      rd->kbase[7] = 4; // 43 mixed with 33
 
       /* the spherical ones can also take the NQC values from their template */
       for (int i = 0; i < rd->knqcpeak22_size; i++)
         if (rd->kbase[modes[i]] < 0) rd->postpeak_ok[modes[i]] = 1;
 
-      /* no fits for (4,2), (4,3): from their 2001.09082 template, as in Nagar20 */
-      const int postpeak[] = {6, 7};
-      rd->kpostpeak_size = 2;
+      /* no fits for (4,2): from its 2001.09082 template, as in Nagar20 */
+      const int postpeak[] = {6};
+      rd->kpostpeak_size = 1;
       for (int i = 0; i < rd->kpostpeak_size; i++) {
         rd->kpostpeak[i] = postpeak[i];
         rd->postpeak_ok[postpeak[i]] = 1;

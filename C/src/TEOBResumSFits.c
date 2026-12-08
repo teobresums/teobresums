@@ -1196,6 +1196,30 @@ void eob_nqc_point_HM_peak22_Albanesi26(Dynamics *dyn, double *A_tmp, double *dA
         omg_tmp[8]  = 0.34317095800988706*S_hat*nu + 0.69959114500319886*S_hat*nu2 + 0.18305788816137517*S_hat + 0.45695248682538908*S_hat2*nu + 0.10607106671813557*S_hat2 + 0.11524618725425383*S_hat3 + 0.37584166630973975*nu + 2.8339027900714338*nu2 - 8.3332115540797727*nu3 + 0.56184451318977002;
         domg_tmp[8] = 0.041379045859718931*S_hat*nu - 0.11085384238315861*S_hat*nu2 - 0.0011317527683337688*S_hat + 0.015645184166220641*S_hat2*nu - 0.0047830627836451959*S_hat2 - 0.0041689450847381179*S_hat3 + 0.032391546712199792*nu + 0.19217058417649502*nu2 - 0.73481664369053545*nu3 + 0.013322663723426564;
         break;
+      case(7): {
+        /* l=4, m=3, spherical. PLACEHOLDER: the Pompili+ 2303.18039 fits, no d2A */
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        A_tmp[7]    = fabs((-0.020081 + 0.436576*nu - 1.738079*nu2)*chiSdeltaA + delta*(0.07442 - 0.273364*nu + 0.809615*nu2 + 0.021932*SQ(chiSdeltaA) - 0.071554*nu*SQ(chiSdeltaA)));
+        dA_tmp[7]   = delta*(-0.001067 + 0.012043*nu) + delta*(-0.004295 + 0.022249*nu)*chiSdeltaA + delta*(0.001773 - 0.012159*nu)*SQ(chiSdeltaA) + 0.00082*fabs(delta*(3.880171 - 20.015436*nu) + chiSdeltaA);
+        d2A         = 0.;
+        omg_tmp[7]  = -(-55.534105*nu3 - 0.905919*chi*nu2 + 23.913277*nu2 + 0.226903*chisq*nu + 0.291092*chi*nu - 3.487986*nu - 0.037919*chi3 - 0.087288*chisq - 0.1198*chi - 0.34306);
+        domg_tmp[7] = -(-5.160613*nu3 + 0.13296*chi*nu2 + 2.180781*nu2 - 0.009876*chisq*nu - 0.060884*chi*nu - 0.292607*nu + 0.000537*chi3 + 0.003279*chisq + 0.008513*chi - 0.005308);
+        break;
+      }
+      case(13): {
+        /* l=5, m=5, 10 M before the (2,2) peak. PLACEHOLDER: the Pompili+ 2303.18039 fits, no d2A */
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        A_tmp[13]    = fabs(delta*(0.125468 - 0.462142*nu + 1.093812*nu2) + chiSdeltaA*(0.062757 - 0.762776*nu + 3.965852*nu2 - 7.402839*nu3));
+        dA_tmp[13]   = delta*(0.002563 - 0.010891*nu) + delta*(-0.001015 + 0.002705*nu)*chiSdeltaA + delta*(-0.00155 + 0.008568*nu)*SQ(chiSdeltaA) + 0.000284*fabs(delta*(0.165336 + 32.459725*nu) + chiSdeltaA);
+        d2A          = 0.;
+        omg_tmp[13]  = -(13.81386*nu3 - 3.04576*chi*nu2 - 6.61611*nu2 + 0.802759*chisq*nu + 1.43471*chi*nu + 0.472474*nu - 0.091629*chi3 - 0.246646*chisq - 0.329591*chi - 0.589341);
+        domg_tmp[13] = -(0.043963*nu3 + 0.164011*chi*nu2 + 0.048045*nu2 - 0.01547*chisq*nu - 0.056516*chi*nu - 0.045197*nu + 0.001509*chi3 + 0.002802*chisq + 0.002072*chi - 0.008688);
+        break;
+      }
       default:
         if (VERBOSE) printf("eob_nqc_point_HM_peak22_Albanesi26: no fits for mode %d at the (2,2) peak\n", k);
         continue;
@@ -4070,6 +4094,37 @@ void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1,
         d1f = alpha21[8];
         d2f = -13.028293761914369*chi_eff*nu + 3.0878400767202701*chi_eff - 20.90463371920924*chi_eff2*nu + 4.2825407376106979*chi_eff2 - 192.72140398490055*nu2 + 919.90044033042204*nu3 + 3.1302213595614519;
         break;
+      case(7): {
+        /* l=4, m=3, spheroidal mode. PLACEHOLDER: the Pompili+ 2303.18039 fits. They are in M, the
+           factor Mbh in c1f, d1f undoes the rescaling below */
+        const double delta = X1 - X2;
+        const double chi_S = 0.5*(chi1 + chi2);
+        const double chi_A = 0.5*(chi1 - chi2);
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        c1f = (44.311948*nu3 + 4.188908*chi*nu2 - 22.114177*nu2 - 1.365732*chi*nu + 3.386082*nu + 0.041585*chi3 + 0.058908*chi - 0.035315)*Mbh;
+        c2f = -57.968821*nu3 - 9.803187*chi*nu2 + 7.820929*nu2 + 0.337235*chisq*nu + 3.995199*chi*nu + 3.364741*nu + 0.125764*chi3 + 0.146202*chisq - 0.240976*chi - 1.121716;
+        d1f = exp(366.645645*nu3 - 14.823391*chi*nu2 - 161.732513*nu2 + 3.97869*chisq*nu + 6.940856*chi*nu + 19.564699*nu - 0.888286*chi3 - 1.047181*chisq - 0.367801*chi - 2.29578)*Mbh;
+        d2f = exp(730.42296*nu3 + 39.21796*chi*nu2 - 312.960598*nu2 - 10.651167*chi*nu + 37.402567*nu - 0.950676*chi3 - 0.31428*chisq + 1.339732*chi - 0.061894);
+        break;
+      }
+      case(13): {
+        /* l=5, m=5. PLACEHOLDER: the Pompili+ 2303.18039 fits. They are in M, the factor Mbh in
+           c1f, d1f undoes the rescaling below */
+        const double delta = X1 - X2;
+        const double chi_S = 0.5*(chi1 + chi2);
+        const double chi_A = 0.5*(chi1 - chi2);
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        const double chi4  = chi3*chi;
+        c1f = (-5.966891*nu3 - 0.206811*chi*nu2 + 1.76928*nu2 + 0.059748*chisq*nu + 0.055078*chi*nu - 0.055272*nu - 0.009957*chi3 - 0.02146*chisq - 0.014528*chi + 0.080368)*Mbh;
+        c2f = -1887.591102*nu4 - 28.499278*chi*nu3 + 794.134711*nu3 + 1.638345*chisq*nu2 + 3.73034*chi*nu2 - 107.010824*nu2 + 1.853723*chi*nu + 6.32117*nu + 0.119703*chi4 - 0.064725*chisq - 0.225283*chi - 1.507483;
+        d1f = (9.018546*nu3 + 0.871799*chi*nu2 - 5.009488*nu2 + 0.168071*chisq*nu - 0.230057*chi*nu + 0.606313*nu - 0.021537*chi3 - 0.050263*chisq + 0.150622)*Mbh;
+        d2f = exp(143.745208*nu3 + 28.839035*chi*nu2 - 64.478227*nu2 - 9.726025*chi*nu + 6.223833*nu + 0.901423*chi + 2.058139);
+        break;
+      }
       default:
         if (VERBOSE) printf("QNMHybridFitCab_HM_Albanesi26: no fits for mode %d at the (2,2) peak\n", k);
         continue;
@@ -4104,9 +4159,15 @@ void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1,
       }
     }
 
-    /* Constrained coefficients, then the fitted ones */
-    QNMHybridFitCab_Albanesi26_constrained(A[k], dA[k], d2A[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
-                                          &c[k].a1, &c[k].a4, &c[k].a5, &c[k].b1);
+    /* Constrained coefficients, then the fitted ones. Without a d2A fit as in Pompili+, a5 = 0 */
+    if (RD->d2A_ok[k]) {
+      QNMHybridFitCab_Albanesi26_constrained(A[k], dA[k], d2A[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                            &c[k].a1, &c[k].a4, &c[k].a5, &c[k].b1);
+    } else {
+      QNMHybridFitCab_Pompili23_constrained(A[k], dA[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                            &c[k].a1, &c[k].a4, &c[k].b1);
+      c[k].a5 = 0.;
+    }
     c[k].a2 = c1f;
     c[k].a3 = c2f;
     c[k].b2 = d1f;

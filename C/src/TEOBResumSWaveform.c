@@ -8438,7 +8438,8 @@ void eob_wav_ringdown_attach(int k, Waveform_lm *hlm, int dynsize, double tmrg, 
     phiS = carg(S[1]);
   }
   RingdownCoefs cs = *c;
-  eob_wav_ringdown_coefs_point(&cs, AS, dAS, d2AS, omS);
+  if (RD->d2A_ok[k]) eob_wav_ringdown_coefs_point(&cs, AS, dAS, d2AS, omS);
+  else               eob_wav_ringdown_coefs_point_Pompili23(&cs, AS, dAS, d2AS, omS); /* no d2A fit, a5 = 0 from the fits */
 
   /* match the phase of S_lm at j0, then mix with the base mode, already attached */
   double psi[2];

@@ -832,6 +832,7 @@ typedef struct tagRDdata
   int model;                 /**< RINGDOWN_*, with "auto" resolved from the binary */
   int peak22_ok[KMAX];       /**< modes it can attach at the (2,2) peak, allowed in knqcpeak22 */
   int postpeak_ok[KMAX];     /**< modes whose NQC values can be read off the template, allowed in kpostpeak */
+  int d2A_ok[KMAX];          /**< modes with a fit of d2A at the (2,2) peak; the others are constrained without it, a5 = 0 */
   double dt_peak22[KMAX];    /**< template start minus tmrg22, for the modes in knqcpeak22 */
   int kbase[KMAX];           /**< base mode (l-1,m) of the modes with a spheroidal template at the (2,2) peak, -1 otherwise */
   double dt_nqc;             /**< NQC point (= attachment) minus template start, for the modes not in knqcpeak22 */
