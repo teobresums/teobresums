@@ -4398,46 +4398,46 @@ double herm_cubic (double th, double h, double ya, double dya, double yb, double
  * ----------------------------
  *   Fit a real Fourier series on midpoint grid x_j = 2 pi (j + 1/2)/N, harmonics up to N/2 - 1.
  *
- *   @param[in]  f : values on grid
- *   @param[in]  N : number of points
- *   @param[out] s : series; s->M = 0 if N is too large
+ *   @param[in]  vals : values on grid
+ *   @param[in]  nnodes : number of points
+ *   @param[out] series : series; s->nharm = 0 if N is too large
  */
-void eob_ecc_series_fit(const double *f, int N, EccSeries *s)
+void eob_ecc_series_fit(const double *vals, int nnodes, EccSeries *series)
 {
-  const int M = N/2 - 1;
-  s->M = (M < 0) ? 0 : ((M > ECCPA_HARMONICS_DIM-1) ? ECCPA_HARMONICS_DIM-1 : M);
+  const int nharm = nnodes/2 - 1;
+  series->nharm = (nharm < 0) ? 0 : ((nharm > ECCPA_HARMONICS_DIM-1) ? ECCPA_HARMONICS_DIM-1 : nharm);
 
   double sum = 0.0;
-  for (int j = 0; j < N; j++) sum += f[j];
-  s->a[0] = sum / N;
-  s->b[0] = 0.0;
+  for (int idx_node = 0; idx_node < nnodes; idx_node++) sum += vals[idx_node];
+  series->a[0] = sum / nnodes;
+  series->b[0] = 0.0;
 
   /* all sin, cos needed are among 2N values; tabulated once per N (cos at [0, 2N), sin at [2N, 4N)) */
   static double *tab[ECCPA_NODES_DIM+1];
-  const int P2 = 2*N;
-  if (N > ECCPA_NODES_DIM) { s->M = 0; return; }
-  if (tab[N] == NULL) {
+  const int P2 = 2*nnodes;
+  if (nnodes > ECCPA_NODES_DIM) { series->nharm = 0; return; }
+  if (tab[nnodes] == NULL) {
     double *t = malloc(2*P2*sizeof(double));
-    if (t == NULL) { s->M = 0; return; }
-    for (int i = 0; i < P2; i++) {
-      t[i]      = cos(Pi*i/N);
-      t[P2 + i] = sin(Pi*i/N);
+    if (t == NULL) { series->nharm = 0; return; }
+    for (int idx_tab = 0; idx_tab < P2; idx_tab++) {
+      t[idx_tab]      = cos(Pi*idx_tab/nnodes);
+      t[P2 + idx_tab] = sin(Pi*idx_tab/nnodes);
     }
-    tab[N] = t;
+    tab[nnodes] = t;
   }
-  const double *ct = tab[N], *stb = tab[N] + P2;
+  const double *ct = tab[nnodes], *stb = tab[nnodes] + P2;
 
-  for (int m = 1; m <= s->M; m++) {
+  for (int idx_harm = 1; idx_harm <= series->nharm; idx_harm++) {
     double ca = 0.0, sa = 0.0;
     /* index (2 m j + m) mod 2N, advanced by 2m < 2N per point */
-    for (int j = 0, idx = m; j < N; j++) {
-      ca += f[j] * ct[idx];
-      sa += f[j] * stb[idx];
-      idx += 2*m;
+    for (int idx_node = 0, idx = idx_harm; idx_node < nnodes; idx_node++) {
+      ca += vals[idx_node] * ct[idx];
+      sa += vals[idx_node] * stb[idx];
+      idx += 2*idx_harm;
       if (idx >= P2) idx -= P2;
     }
-    s->a[m] = 2.0 * ca / N;
-    s->b[m] = 2.0 * sa / N;
+    series->a[idx_harm] = 2.0 * ca / nnodes;
+    series->b[idx_harm] = 2.0 * sa / nnodes;
   }
 }
 
@@ -4446,22 +4446,22 @@ void eob_ecc_series_fit(const double *f, int N, EccSeries *s)
  * -----------------------------
  *   Evaluate a series at x.
  *
- *   @param[in] s : series
- *   @param[in] x : point
+ *   @param[in] series : series
+ *   @param[in] xs : point
  *   @return  value at x
  */
-double eob_ecc_series_eval(const EccSeries *s, double x)
+double eob_ecc_series_eval(const EccSeries *series, double xs)
 {
   /* angle-addition recurrence */
-  const double c1 = cos(x), s1 = sin(x);
-  double cm = 1.0, sm = 0.0, v = s->a[0];
-  for (int m = 1; m <= s->M; m++) {
-    const double cn = cm*c1 - sm*s1;
-    sm = sm*c1 + cm*s1;
-    cm = cn;
-    v += s->a[m]*cm + s->b[m]*sm;
+  const double c1 = cos(xs), s1 = sin(xs);
+  double cosm = 1.0, sinm = 0.0, val = series->a[0];
+  for (int idx_harm = 1; idx_harm <= series->nharm; idx_harm++) {
+    const double cn = cosm*c1 - sinm*s1;
+    sinm = sinm*c1 + cosm*s1;
+    cosm = cn;
+    val += series->a[idx_harm]*cosm + series->b[idx_harm]*sinm;
   }
-  return v;
+  return val;
 }
 
 /**
@@ -4469,17 +4469,17 @@ double eob_ecc_series_eval(const EccSeries *s, double x)
  * -----------------------------
  *   Periodic primitive of f - <f>.
  *
- *   @param[in]  s   : series of f
+ *   @param[in]  series : series of f
  *   @param[out] out : series of primitive
  */
-void eob_ecc_series_prim(const EccSeries *s, EccSeries *out)
+void eob_ecc_series_prim(const EccSeries *series, EccSeries *out)
 {
-  out->M = s->M;
+  out->nharm = series->nharm;
   out->a[0] = 0.0;
   out->b[0] = 0.0;
-  for (int m = 1; m <= s->M; m++) {
-    out->a[m] = -s->b[m] / m;
-    out->b[m] =  s->a[m] / m;
+  for (int idx_harm = 1; idx_harm <= series->nharm; idx_harm++) {
+    out->a[idx_harm] = -series->b[idx_harm] / idx_harm;
+    out->b[idx_harm] =  series->a[idx_harm] / idx_harm;
   }
 }
 

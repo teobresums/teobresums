@@ -853,7 +853,7 @@ enum {
 /** PostAdDynamics.cons_orb[slot][]: constants of one conservative orbit */
 enum {
   ECCPA_ORB_E, ECCPA_ORB_PPHI, ECCPA_ORB_R_C, ECCPA_ORB_R_A, ECCPA_ORB_E_GEO,
-  ECCPA_ORB_R_CIRC, ECCPA_ORB_C_RA, ECCPA_ORB_HRR, ECCPA_ORB_HRRR, ECCPA_ORB_HRJ,
+  ECCPA_ORB_R_CIRC, ECCPA_ORB_C_RA, ECCPA_ORB_HRR, ECCPA_ORB_HRRR, ECCPA_ORB_HR_PPHI,
   ECCPA_ORB_HR_M,              /**< H_r at periastron */
   ECCPA_ORB_FULL,              /**< slot filled by eob_eccpa_cons_orbit */
   ECCPA_ORB_GAP_OK,            /**< gap series in cons_gap[slot] */
@@ -865,7 +865,7 @@ enum {
 enum { ECCPA_ORB_CUR, ECCPA_ORB_AUX, ECCPA_ORB_NSLOT };
 
 /** Orbits of the map stencil PostAdDynamics.map_coefs_fd[] */
-enum { ECCPA_MAPFD_00, ECCPA_MAPFD_JP, ECCPA_MAPFD_JM, ECCPA_MAPFD_UP, ECCPA_MAPFD_UM, ECCPA_MAPFD_CR, ECCPA_MAPFD_N };
+enum { ECCPA_MAPFD_00, ECCPA_MAPFD_PPHI_P, ECCPA_MAPFD_PPHI_M, ECCPA_MAPFD_RA2_P, ECCPA_MAPFD_RA2_M, ECCPA_MAPFD_CORNER, ECCPA_MAPFD_N };
 
 /** PostAdDynamics.mean_node[][], from eob_eccpa_rates_higher */
 enum {
@@ -881,7 +881,7 @@ enum {
 enum {
   ECCPA_EVO_E, ECCPA_EVO_PPHI, ECCPA_EVO_TH, ECCPA_EVO_OMEGA = ECCPA_EVO_TH + ECCPA_TH_N,
   ECCPA_EVO_E_GEO = ECCPA_EVO_OMEGA + ECCPA_TH_N, ECCPA_EVO_ADIAB,
-  ECCPA_EVO_ALPHA, ECCPA_EVO_BETA, ECCPA_EVO_DADJ, ECCPA_EVO_DBDJ,
+  ECCPA_EVO_ALPHA, ECCPA_EVO_BETA, ECCPA_EVO_DALPHA_DPPHI, ECCPA_EVO_DBETA_DPPHI,
   ECCPA_EVO_FBAR_PPHI, ECCPA_EVO_FBAR_TH,
   ECCPA_EVO_RCIRC = ECCPA_EVO_FBAR_TH + ECCPA_TH_N,
   ECCPA_EVO_HRR, ECCPA_EVO_HRRR, ECCPA_EVO_RC, ECCPA_EVO_C_RA,
@@ -896,7 +896,7 @@ static const char* const eccpa_sec_var[] = {
   [1+ECCPA_EVO_OMEGA+ECCPA_TH_LAMBDA_MEAN] = "pa_n",       [1+ECCPA_EVO_OMEGA+ECCPA_TH_AZIMUTH]   = "pa_omg",
   [1+ECCPA_EVO_E_GEO]          = "pa_e_geo",         [1+ECCPA_EVO_ADIAB]              = "pa_adiab",
   [1+ECCPA_EVO_ALPHA]          = "pa_alpha",         [1+ECCPA_EVO_BETA]               = "pa_beta",
-  [1+ECCPA_EVO_DADJ]           = "pa_dalpha_dpphi",  [1+ECCPA_EVO_DBDJ]               = "pa_dbeta_dpphi",
+  [1+ECCPA_EVO_DALPHA_DPPHI]           = "pa_dalpha_dpphi",  [1+ECCPA_EVO_DBETA_DPPHI]               = "pa_dbeta_dpphi",
   [1+ECCPA_EVO_FBAR_PPHI]      = "pa_jdot",          [1+ECCPA_EVO_FBAR_TH+ECCPA_TH_LAMBDA_MEAN] = "pa_gL",
   [1+ECCPA_EVO_FBAR_TH+ECCPA_TH_AZIMUTH] = "pa_gl",        [1+ECCPA_EVO_RCIRC]              = "pa_rcirc",
   [1+ECCPA_EVO_HRR]            = "pa_Hrr",           [1+ECCPA_EVO_HRRR]               = "pa_Hrrr",
@@ -910,13 +910,13 @@ static const char* const eccpa_fine_var[] = {
   [ECCPA_FINE_DLAM_RAD] = "pa_fine_dLambda_dpphi", [ECCPA_FINE_DLAM_AZI] = "pa_fine_dlambda_dpphi",
 };
 /** DEBUG export: columns of eccpa_nodes.txt (modes follow as re/im pairs) */
-enum { ECCPA_EXP_X, ECCPA_EXP_LAM, ECCPA_EXP_V, ECCPA_EXP_DTDX, ECCPA_EXP_R, ECCPA_EXP_PRSTAR, ECCPA_EXP_OMG, ECCPA_EXP_J, ECCPA_EXP_RA,
+enum { ECCPA_EXP_X, ECCPA_EXP_LAM, ECCPA_EXP_V, ECCPA_EXP_DTDX, ECCPA_EXP_R, ECCPA_EXP_PRSTAR, ECCPA_EXP_OMG, ECCPA_EXP_PPHI, ECCPA_EXP_RA,
        ECCPA_EXP_RDOT, ECCPA_EXP_R2DOT, ECCPA_EXP_R3DOT, ECCPA_EXP_OMGDOT, ECCPA_EXP_OMG2DOT, ECCPA_EXP_PRSDOT,
        ECCPA_EXP_YJ, ECCPA_EXP_YZR, ECCPA_EXP_YZI, ECCPA_EXP_V1, ECCPA_EXP_W1, ECCPA_EXP_NVARS };
 static const char* const eccpa_node_var[] = {
   [ECCPA_EXP_X]      = "pa_node_X",      [ECCPA_EXP_LAM]     = "pa_node_Lambda", [ECCPA_EXP_V]       = "pa_node_V",
   [ECCPA_EXP_DTDX]   = "pa_node_dtdX",   [ECCPA_EXP_R]       = "pa_node_r",      [ECCPA_EXP_PRSTAR]  = "pa_node_prstar",
-  [ECCPA_EXP_OMG]    = "pa_node_Omg",    [ECCPA_EXP_J]       = "pa_node_pphi",   [ECCPA_EXP_RA]      = "pa_node_ra",
+  [ECCPA_EXP_OMG]    = "pa_node_Omg",    [ECCPA_EXP_PPHI]       = "pa_node_pphi",   [ECCPA_EXP_RA]      = "pa_node_ra",
   [ECCPA_EXP_RDOT]   = "pa_node_rdot",   [ECCPA_EXP_R2DOT]   = "pa_node_r2dot",  [ECCPA_EXP_R3DOT]   = "pa_node_r3dot",
   [ECCPA_EXP_OMGDOT] = "pa_node_Omgdot", [ECCPA_EXP_OMG2DOT] = "pa_node_Omg2dot", [ECCPA_EXP_PRSDOT] = "pa_node_prsdot",
   [ECCPA_EXP_YJ]     = "pa_node_YJ",     [ECCPA_EXP_YZR]     = "pa_node_Yzr",    [ECCPA_EXP_YZI]     = "pa_node_Yzi",
@@ -926,7 +926,7 @@ static const char* const eccpa_node_var[] = {
 /** Real Fourier series a[0] + sum_m a[m] cos(m x) + b[m] sin(m x), on midpoint grid */
 typedef struct tagEccSeries
 {
-  int    M;                 /**< highest harmonic actually set */
+  int    nharm;                 /**< highest harmonic actually set */
   double a[ECCPA_HARMONICS_DIM];     /**< a[0] is mean */
   double b[ECCPA_HARMONICS_DIM];     /**< b[0] unused */
 } EccSeries;
@@ -936,7 +936,7 @@ typedef struct tagEccMapCoefs
 {
   double omega[ECCPA_TH_N];                /**< frequencies of angles: n = 2 pi/P_r, and (1 + k) n */
   double kappa[ECCPA_TH_N][2][ECCPA_HARMONICS_MAX+1];  /**< kappa_m of M_theta, [th][re/im][m], m = 1 .. M */
-  int    M;                          /**< highest harmonic actually resolved */
+  int    nharm;                          /**< highest harmonic actually resolved */
 } EccMapCoefs;
 
 /** Fourier coefficients in chi of one component of an oscillating part, up to ECCPA_HARMONICS_MAX. */
@@ -944,7 +944,7 @@ typedef struct tagEccOscCoefs
 {
   double a[ECCPA_HARMONICS_MAX+1];
   double b[ECCPA_HARMONICS_MAX+1];
-  int    M;
+  int    nharm;
 } EccOscCoefs;
 
 /** Everything one run of the eccentric PA stage computes */
@@ -969,7 +969,7 @@ typedef struct tagPostAdDynamics
   double Fr;                           /**< radial force; F_phi is F[ECCPA_C_PPHI] */
   double FE, F[ECCPA_C_N];                   /**< rates F_E, F_mu at this point */
 
-  /* values on nodes, [PA_*][j] */
+  /* values on nodes, [ECCPA_NODE_*][j] */
   int    nnodes;
   double node[ECCPA_NODE_NVARS][ECCPA_NODES_DIM];
 
@@ -992,24 +992,24 @@ typedef struct tagPostAdDynamics
   double M_ctilde1[ECCPA_NODES_DIM];   /**< M_Lambda,mu c~(1)_mu */
   double F_th[ECCPA_TH_N][ECCPA_NODES_DIM];  /**< F_theta on nodes */
   double Fbar_th[ECCPA_TH_N];                /**< Fbar^(1) of angles */
-  double domega_dJ[ECCPA_TH_N], domega_dU[ECCPA_TH_N]; /**< frequencies differentiated in pphi and in U */
+  double domega_dpphi[ECCPA_TH_N], domega_dra2[ECCPA_TH_N]; /**< frequencies differentiated in pphi and in U */
   EccOscCoefs osc1_coef[ECCPA_OSC_N];        /**< Fourier coefficients of first-order parts */
   EccMapCoefs map_coefs;               /**< map coefficients of this orbit */
-  EccMapCoefs map_coefs_dU;            /**< same at U + map_coefs_dU_step, for their derivative in U */
-  double    map_coefs_dU_step;
+  EccMapCoefs map_coefs_ra2_nbr;            /**< same at U + map_coefs_ra2_step, for their derivative in U */
+  double    map_coefs_ra2_step;
   int    osc1_nnodes;
 
   /* intermediate results of eob_eccpa_rates_higher */
   /* map stencil, MAPFD_* */
   EccMapCoefs map_coefs_fd[ECCPA_MAPFD_N];
-  double    map_coefs_fd_h_pphi, map_coefs_fd_h_U, map_coefs_fd_U0;   /**< its two steps, and U it is centred on */
+  double    map_coefs_fd_h_pphi, map_coefs_fd_h_ra2, map_coefs_fd_ra2;   /**< its two steps, and U it is centred on */
 
   /* values on nodes of mean orbit, [MEAN_NODE_*][j] */
   double mean_node[ECCPA_MEAN_NODE_NVARS][ECCPA_NODES_DIM];
 
   /* checkpoints and corrections (eob_eccpa_corr_build) */
   int    ckpt_n;
-  double ckpt_pphi[ECCPA_CKPT_MAX], corr2_relJ[ECCPA_CKPT_MAX];
+  double ckpt_pphi[ECCPA_CKPT_MAX], corr2_rel_pphi[ECCPA_CKPT_MAX];
   double corr2_zr[ECCPA_CKPT_MAX], corr2_zi[ECCPA_CKPT_MAX];
   double corr2_relth[ECCPA_TH_N][ECCPA_CKPT_MAX];   /**< Fbar2_th/omega_th */
   /* second-order oscillating parts, [OSC_*][cos/sin][harmonic][k] */
@@ -1020,25 +1020,26 @@ typedef struct tagPostAdDynamics
   double corr3_src_c[ECCPA_C_N][ECCPA_CKPT_MAX][ECCPA_NODES_DIM], corr3_src_th[ECCPA_TH_N][ECCPA_CKPT_MAX][ECCPA_NODES_DIM];
   double corr3_X[ECCPA_CKPT_MAX][ECCPA_NODES_DIM], corr3_dtdX[ECCPA_CKPT_MAX][ECCPA_NODES_DIM];
   double corr3_Lam[ECCPA_CKPT_MAX][ECCPA_NODES_DIM];
-  int    corr3_N[ECCPA_CKPT_MAX], corr3_i[ECCPA_CKPT_MAX];
-  double corr3_Fbar1J[ECCPA_CKPT_MAX], corr3_Pr[ECCPA_CKPT_MAX];
-  double corr3_domega_dJ[ECCPA_TH_N][ECCPA_CKPT_MAX], corr3_domega_dU[ECCPA_TH_N][ECCPA_CKPT_MAX];
+  int    corr3_nnodes[ECCPA_CKPT_MAX], corr3_isample[ECCPA_CKPT_MAX];
+  double corr3_Fbar1_pphi[ECCPA_CKPT_MAX], corr3_Pr[ECCPA_CKPT_MAX];
+  double corr3_domega_dpphi[ECCPA_TH_N][ECCPA_CKPT_MAX], corr3_domega_dra2[ECCPA_TH_N][ECCPA_CKPT_MAX];
   int    s3_ok;                       /**< eob_eccpa_rates_higher computed them */
   /* osculating initial state, to redo map at third order (ic_valid 1, then 2) */
   int    ic_valid;
-  double ic_J0, ic_ra, ic_X0, ic_phi0, ic_th_off[ECCPA_TH_N];
+  double ic_pphi0, ic_r_a, ic_X0, ic_phi0, ic_th_off[ECCPA_TH_N];
 
   /* evolution samples */
   int     size;                                          /**< capacity of arrays below */
   int     n_samples;
+  double *evo_block;                                     /**< one allocation behind time, data and evo_* tables */
   double  rmin_last;                                     /**< r_c - r_a of last sample eccpa_store_sample stored, for rmin stop */
   double *time;
   double *data[ECCPA_EVO_NVARS];
   /* first-order oscillating parts at each sample, [OSC_*][cos/sin][harmonic][sample] */
   double *evo_osc1_coef[ECCPA_OSC_N][2][ECCPA_HARMONICS_MAX+1];
   double *evo_kappa[ECCPA_TH_N][2][ECCPA_HARMONICS_MAX+1];     /**< kappa_m of M_theta, [th][re/im][m][sample] */
-  double *evo_kappa_dU[ECCPA_TH_N][2][ECCPA_HARMONICS_MAX+1];  /**< their derivatives in U */
-  int    *evo_M;
+  double *evo_kappa_dra2[ECCPA_TH_N][2][ECCPA_HARMONICS_MAX+1];  /**< their derivatives in U */
+  int    *evo_nharm;
   /* fine grid of phases (eob_eccpa_phases) */
   int     fine_n;
   double *fine_arrays;
@@ -1053,13 +1054,13 @@ typedef struct tagEccEvoPar
 {
   Dynamics  *dyn;
   PostAdDynamics *pa;
-  double     J0;     /**< evolution variable u = pphi(0) - pphi, which increases */
+  double     pphi0;     /**< evolution variable u = pphi(0) - pphi, which increases */
   const PostAdDynamics *corr; /**< holds checkpoint corrections; NULL in first pass */
   /* rates of the last accepted evaluation */
-  double last_FbarE, last_FbarJ, last_dc_dpphi[ECCPA_C_N];   /* last_dc_dpphi[ECCPA_C_PPHI] is not set */
+  double last_FbarE, last_Fbar_pphi, last_dc_dpphi[ECCPA_C_N];   /* last_dc_dpphi[ECCPA_C_PPHI] is not set */
   double last_omega[ECCPA_TH_N], last_adiab;
   int    last_N;
-  /* last evaluation, which GSL asks for again as next step's start */
+  /* last evaluation, which GSL requests again as next step's start */
   double last_u, last_y[2], last_dy[2];
   int    last_ok;
 } EccEvoPar;
@@ -1447,9 +1448,9 @@ int getkv(char *line, char **key, char **val);
 int is_string(const char *str);
 char *string_trim(char *str);
 double herm_cubic (double th, double h, double ya, double dya, double yb, double dyb);
-void   eob_ecc_series_fit  (const double *f, int N, EccSeries *s);
-double eob_ecc_series_eval (const EccSeries *s, double x);
-void   eob_ecc_series_prim (const EccSeries *s, EccSeries *out);
+void   eob_ecc_series_fit  (const double *vals, int nnodes, EccSeries *series);
+double eob_ecc_series_eval (const EccSeries *series, double xs);
+void   eob_ecc_series_prim (const EccSeries *series, EccSeries *out);
 int par_get_i (char *val);
 int par_get_b (char *val);
 double par_get_d (char *val);
@@ -1621,33 +1622,31 @@ int eob_dyn_Npostadiabatic(Dynamics *dyn, double r0, DynamicsSpin *spin);
 extern int (*p_eob_dyn_postadiabatic_ecc)(); /* defined in TEOBResumSPars.c */
 void PostAdDynamics_free (PostAdDynamics **pa);
 int PostAdDynamics_alloc(PostAdDynamics **pa, int size);
-int  eob_eccpa_nodecount(double e_geo, int series);
 int  eob_eccpa_nper(double e_geo);
-int  eob_eccpa_cons_orbit (PostAdDynamics *pa, double J, double r_a, Dynamics *dyn, int oslot);
-double eob_eccpa_cons_drc_dJ(PostAdDynamics *pa, int oslot, Dynamics *dyn);
+int  eob_eccpa_cons_orbit (PostAdDynamics *pa, double pphi, double r_a, Dynamics *dyn, int oslot);
 int  eob_eccpa_cons_sample_nodes   (PostAdDynamics *pa, int oslot, double alpha, double beta,
-                                    int N, int with_flux, Dynamics *dyn,
+                                    int nnodes, int with_flux, Dynamics *dyn,
                                     double *out_dt, double *out_Omg);
 int  eob_eccpa_cons_sample_point  (PostAdDynamics *pa, int oslot, double alpha, double beta,
                                    double X, int with_flux, Dynamics *dyn);
 int  eob_eccpa_cons_turning_points     (PostAdDynamics *pa, double E, double pphi, double rseed,
                                         Dynamics *dyn, int slot);
-int  eob_eccpa_rates  (PostAdDynamics *pa, double J, double alpha, double beta, int Nmin,
+int  eob_eccpa_rates  (PostAdDynamics *pa, double pphi, double alpha, double beta, int nnodes_min,
                        Dynamics *dyn);
-int  eob_eccpa_osc1   (PostAdDynamics *pa, double J, double alpha, double beta, int N_fix,
+int  eob_eccpa_osc1   (PostAdDynamics *pa, double pphi, double alpha, double beta, int nnodes_fix,
                        Dynamics *dyn);
-int  eob_eccpa_phases (PostAdDynamics *pa, int n, int n_sub_per_interval, Dynamics *dyn);
-int  eob_eccpa_recon  (PostAdDynamics *pa, int n, double t, Dynamics *dyn);
-int  eob_eccpa_rates_higher (PostAdDynamics *pa, double J, double alpha, double beta, int rates,
+int  eob_eccpa_phases (PostAdDynamics *pa, int nsamples, int n_sub_per_interval, Dynamics *dyn);
+int  eob_eccpa_recon  (PostAdDynamics *pa, int nsamples, double t, Dynamics *dyn);
+int  eob_eccpa_rates_higher (PostAdDynamics *pa, double pphi, double alpha, double beta, int rates,
                              Dynamics *dyn);
-int  eob_eccpa_corr_build   (PostAdDynamics *pa, int n, Dynamics *dyn);
+int  eob_eccpa_corr_build   (PostAdDynamics *pa, int nsamples, Dynamics *dyn);
 void eob_eccpa_corr_apply(const PostAdDynamics *corr_pa, PostAdDynamics *pa,
-                          double J, double alpha, double beta);
-int  eob_eccpa_to_mean(PostAdDynamics *pa, double J0, double r_a, double X0, double phi0,
+                          double pphi, double alpha, double beta);
+int  eob_eccpa_to_mean(PostAdDynamics *pa, double pphi0, double r_a, double X0, double phi0,
                        int order, Dynamics *dyn,
-                       double *Jm, double *am, double *bm, double *th_m,
+                       double *pphi_mean, double *alpha_mean, double *beta_mean, double *th_m,
                        const PostAdDynamics *tab);
-int  eob_eccpa_evolve  (PostAdDynamics *pa, double J0, double alpha0, double beta0,
+int  eob_eccpa_evolve  (PostAdDynamics *pa, double pphi0, double alpha0, double beta0,
                         int order, Dynamics *dyn);
 int  eob_dyn_postadiabatic_ecc(Dynamics **dynp, int *n_pa);
 int  eob_eccpa_ic_state(double e, double omg_tgt, double X, int order, Dynamics *dyn, double y_init[]);
