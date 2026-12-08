@@ -2166,15 +2166,12 @@ int intersect_int (int *a, int size_a, int *b, int size_b, int *result)
   *wav = (Waveform *) calloc(1, sizeof(Waveform)); 
   if (wav == NULL)
     errorexit("Out of memory");
-  (*wav)->real =  malloc ( size * sizeof(double) );
-  (*wav)->imag =  malloc ( size * sizeof(double) );
-  (*wav)->ampli = malloc ( size * sizeof(double) );
-  (*wav)->phase = malloc ( size * sizeof(double) );
+  /* calloc, so arrays never written (ampli, phase in time domain) cost nothing */
+  (*wav)->real =  calloc ( size, sizeof(double) );
+  (*wav)->imag =  calloc ( size, sizeof(double) );
+  (*wav)->ampli = calloc ( size, sizeof(double) );
+  (*wav)->phase = calloc ( size, sizeof(double) );
   (*wav)->time =  malloc ( size * sizeof(double) );
-  memset( (*wav)->real, 0, size * sizeof(double) );
-  memset( (*wav)->imag, 0, size * sizeof(double) );
-  memset((*wav)->ampli, 0, size * sizeof(double) );
-  memset((*wav)->phase, 0, size * sizeof(double) );
   (*wav)->size = size; 
   strcpy((*wav)->name,name);
 }
@@ -3497,6 +3494,8 @@ void Dynamics_free (Dynamics *dyn)
   if (dyn->flmt.c)  free(dyn->flmt.c);
   if (dyn->metrict.ok) free(dyn->metrict.ok);
   if (dyn->metrict.c)  free(dyn->metrict.c);
+  if (dyn->tailt.ok) free(dyn->tailt.ok);
+  if (dyn->tailt.c)  free(dyn->tailt.c);
   if (dyn->spins) dyn->spins = NULL;
   free(dyn);
 }
@@ -4371,6 +4370,117 @@ void errorexits(char *file, int line, const char *s, const char *t)
   fflush(stdout);
   fflush(stderr);
   exit(ERROR);
+}
+
+/**
+ * Function: herm_cubic
+ * --------------------
+ *   Cubic Hermite at fractional position th in [0, 1] of an interval of width h.
+ *
+ *   @param[in] th : (x - xa)/h
+ *   @param[in] h  : interval width
+ *   @param[in] ya, dya : value and derivative at left end
+ *   @param[in] yb, dyb : value and derivative at right end
+ *   @return interpolant
+ */
+double herm_cubic (double th, double h, double ya, double dya, double yb, double dyb)
+{
+  const double t2 = th*th, t3 = t2*th;
+  return ( 2*t3 - 3*t2 + 1)*ya + (t3 - 2*t2 + th)*h*dya
+       + (-2*t3 + 3*t2)    *yb + (t3 - t2)       *h*dyb;
+}
+
+
+/* Real Fourier series on midpoint grid: fit, evaluate, primitive */
+
+/**
+ * Function: eob_ecc_series_fit
+ * ----------------------------
+ *   Fit a real Fourier series on midpoint grid x_j = 2 pi (j + 1/2)/N, harmonics up to N/2 - 1.
+ *
+ *   @param[in]  vals : values on grid
+ *   @param[in]  nnodes : number of points
+ *   @param[out] series : series; s->nharm = 0 if N is too large
+ */
+void eob_ecc_series_fit(const double *vals, int nnodes, EccSeries *series)
+{
+  const int nharm = nnodes/2 - 1;
+  series->nharm = (nharm < 0) ? 0 : ((nharm > ECCPA_HARMONICS_DIM-1) ? ECCPA_HARMONICS_DIM-1 : nharm);
+
+  double sum = 0.0;
+  for (int idx_node = 0; idx_node < nnodes; idx_node++) sum += vals[idx_node];
+  series->a[0] = sum / nnodes;
+  series->b[0] = 0.0;
+
+  /* all sin, cos needed are among 2N values; tabulated once per N (cos at [0, 2N), sin at [2N, 4N)) */
+  static double *tab[ECCPA_NODES_DIM+1];
+  const int P2 = 2*nnodes;
+  if (nnodes > ECCPA_NODES_DIM) { series->nharm = 0; return; }
+  if (tab[nnodes] == NULL) {
+    double *t = malloc(2*P2*sizeof(double));
+    if (t == NULL) { series->nharm = 0; return; }
+    for (int idx_tab = 0; idx_tab < P2; idx_tab++) {
+      t[idx_tab]      = cos(Pi*idx_tab/nnodes);
+      t[P2 + idx_tab] = sin(Pi*idx_tab/nnodes);
+    }
+    tab[nnodes] = t;
+  }
+  const double *ct = tab[nnodes], *stb = tab[nnodes] + P2;
+
+  for (int idx_harm = 1; idx_harm <= series->nharm; idx_harm++) {
+    double ca = 0.0, sa = 0.0;
+    /* index (2 m j + m) mod 2N, advanced by 2m < 2N per point */
+    for (int idx_node = 0, idx = idx_harm; idx_node < nnodes; idx_node++) {
+      ca += vals[idx_node] * ct[idx];
+      sa += vals[idx_node] * stb[idx];
+      idx += 2*idx_harm;
+      if (idx >= P2) idx -= P2;
+    }
+    series->a[idx_harm] = 2.0 * ca / nnodes;
+    series->b[idx_harm] = 2.0 * sa / nnodes;
+  }
+}
+
+/**
+ * Function: eob_ecc_series_eval
+ * -----------------------------
+ *   Evaluate a series at x.
+ *
+ *   @param[in] series : series
+ *   @param[in] xs : point
+ *   @return  value at x
+ */
+double eob_ecc_series_eval(const EccSeries *series, double xs)
+{
+  /* angle-addition recurrence */
+  const double c1 = cos(xs), s1 = sin(xs);
+  double cosm = 1.0, sinm = 0.0, val = series->a[0];
+  for (int idx_harm = 1; idx_harm <= series->nharm; idx_harm++) {
+    const double cn = cosm*c1 - sinm*s1;
+    sinm = sinm*c1 + cosm*s1;
+    cosm = cn;
+    val += series->a[idx_harm]*cosm + series->b[idx_harm]*sinm;
+  }
+  return val;
+}
+
+/**
+ * Function: eob_ecc_series_prim
+ * -----------------------------
+ *   Periodic primitive of f - <f>.
+ *
+ *   @param[in]  series : series of f
+ *   @param[out] out : series of primitive
+ */
+void eob_ecc_series_prim(const EccSeries *series, EccSeries *out)
+{
+  out->nharm = series->nharm;
+  out->a[0] = 0.0;
+  out->b[0] = 0.0;
+  for (int idx_harm = 1; idx_harm <= series->nharm; idx_harm++) {
+    out->a[idx_harm] = -series->b[idx_harm] / idx_harm;
+    out->b[idx_harm] =  series->a[idx_harm] / idx_harm;
+  }
 }
 
 /* do not write functions beyond this line: errorexit undef/define */

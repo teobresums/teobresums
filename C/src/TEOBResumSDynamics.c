@@ -606,7 +606,7 @@ void eob_ham_s(double nu,
     
     /* Compute spin-related functions*/
     double ggm[26];
-    eob_dyn_s_GS(r, rc, drc_dr, d2rc_dr2, aK2, prstar, pphi, nu, chi1, chi2, X1, X2, c3, 1, ggm);
+    eob_dyn_s_GS(r, rc, drc_dr, d2rc_dr2, aK2, prstar, pphi, nu, chi1, chi2, X1, X2, c3, d2Heff_dr2 ? 1 : 2, ggm);
     const double GS              = ggm[2];
     const double GSs             = ggm[3];
     const double dGS_dprstar     = ggm[4];
@@ -628,14 +628,16 @@ void eob_ham_s(double nu,
     double dHefforb_dr         = 0.5*ooHeff_orb*(A*(-2.*pphi2*uc3*drc_dr + dQ) + dA*(1. + pphi2*uc2 + Q));
     double dHefforb_dprstar    = 0.5*ooHeff_orb*(2.*prstar + A*dQ_dprstar);
     double d2Hefforb_dprstar20 = 0.5*ooHeff_orb*( 2. + A*d2Q_dprstar2 );
-    double d2Hefforb_dr2       = ooHeff_orb*(-SQ(dHefforb_dr) + A*(3.*pphi2*uc4*SQ(drc_dr) - pphi2*uc3*d2rc_dr2 + 0.5*d2Q) + 
-                                 dA*(-2.*pphi2*uc3*drc_dr + dQ) + 0.5*d2A*(1. + pphi2*uc2 + Q));
 
     if (dHeff_dr != NULL)         *dHeff_dr         = dHefforb_dr + pphi*(dGS_dr*S + dGSs_dr*Sstar);
     if (dHeff_dprstar != NULL)    *dHeff_dprstar    = dHefforb_dprstar + pphi*(dGS_dprstar*S + dGSs_dprstar*Sstar);
     if (d2Heff_dprstar20 != NULL) *d2Heff_dprstar20 = d2Hefforb_dprstar20 + pphi*(d2GS_dprstar20*S + d2GSs_dprstar20*Sstar); /* second derivative of Heff wrt to pr_star neglecting all pr_star^2 terms */
     if (dHeff_dpphi != NULL)      *dHeff_dpphi      = GS*S + (GSs + pphi*dGSs_dpphi)*Sstar + pphi*A*uc2*ooHeff_orb;
-    if (d2Heff_dr2 != NULL)       *d2Heff_dr2       = d2Hefforb_dr2 + pphi*(d2GS_dr2*S + d2GSs_dr2*Sstar);
+    if (d2Heff_dr2 != NULL) {
+      const double d2Hefforb_dr2 = ooHeff_orb*(-SQ(dHefforb_dr) + A*(3.*pphi2*uc4*SQ(drc_dr) - pphi2*uc3*d2rc_dr2 + 0.5*d2Q) + 
+                                   dA*(-2.*pphi2*uc3*drc_dr + dQ) + 0.5*d2A*(1. + pphi2*uc2 + Q));
+      *d2Heff_dr2 = d2Hefforb_dr2 + pphi*(d2GS_dr2*S + d2GSs_dr2*Sstar);
+    }
 
 }
 
@@ -658,7 +660,8 @@ void eob_ham_s(double nu,
  *  @param[in]  X1            : mass fraction of body 1
  *  @param[in]  X2            : mass fraction of body 2
  *  @param[in]  cN3LO         : CN3LO parameter
- *  @param[in]  ham_only      : 1 for ggm[0..15] only, all the Hamiltonian reads
+ *  @param[in]  ham_only      : 1 for ggm[0..15] only, all the Hamiltonian reads; 2 also without the
+ *                              second r derivatives ggm[14], ggm[15], which only eob_ecc_ham_rr reads
  *  @param[out] ggm           : gyrp-gravitomagnetic functions, output structure
  *
  */
@@ -705,7 +708,8 @@ void eob_dyn_s_GS(double r, double rc, double drc_dr, double d2rc_dr2, double aK
   
   double GS0        = 2.*u*uc2;
   double dGS0_duc   = 2.*u2/drc_dr + 4.*u*uc;
-  double d2GS0_duc2 = 4.*u3/(uc2*SQ(drc_dr))
+  double d2GS0_duc2 = 0.;
+  if (ham_only != 2) d2GS0_duc2 = 4.*u3/(uc2*SQ(drc_dr))
     + 2.*u2*d2rc_dr2/(uc2*SQ(drc_dr)*drc_dr) + 4.*u2/(uc*drc_dr) + 4.*u;
   
   double GSs0          =  3./2.*uc3;
@@ -733,10 +737,13 @@ void eob_dyn_s_GS(double r, double rc, double drc_dr, double d2rc_dr2, double aK
   double dhGSs_duc = -hGSs*hGSs*(cs10 + 2.*cs20*uc + 3.*cs30*uc2 + 4.*cs40*uc3 + cs12*prstar2);
 
   /* second derivative of  hat{G} with respect to uc^2 */
-  double d2hGS_duc2  = hGS*hGS*(2.*hGS*SQ(c10 + c12*prstar2 + 2.*c20*uc + 3.*c30*uc2)
+  double d2hGS_duc2 = 0., d2hGSs_duc2 = 0.;
+  if (ham_only != 2) {
+    d2hGS_duc2  = hGS*hGS*(2.*hGS*SQ(c10 + c12*prstar2 + 2.*c20*uc + 3.*c30*uc2)
 			       - (2.*c20 + 6.*c30*uc));
-  double d2hGSs_duc2 = hGSs*hGSs*(2.*hGSs*SQ(cs10 + cs12*prstar2 + 2.*cs20*uc + 3.*cs30*uc2 + 4.*cs40*uc3)
+    d2hGSs_duc2 = hGSs*hGSs*(2.*hGSs*SQ(cs10 + cs12*prstar2 + 2.*cs20*uc + 3.*cs30*uc2 + 4.*cs40*uc3)
 			       - (2.*cs20 + 6.*cs30*uc + 12.*cs40*uc2));
+  }
 
   
   /* derivatives of G with respect to uc */
@@ -760,12 +767,14 @@ void eob_dyn_s_GS(double r, double rc, double drc_dr, double d2rc_dr2, double aK
   const double d2GSs_dprstar20 =  GSs0*(-2.*hGSs*hGSs*(cs02 + cs12*uc + 2.*cs04*prstar2));
 
   /* Second derivatives with respect to uc^2 */
-  double d2GS_duc2  = d2GS0_duc2*hGS + 2.*dGS0_duc*dhGS_duc + GS0*d2hGS_duc2;
-  double d2GSs_duc2 = d2GSs0_duc2*hGSs + 2.*dGSs0_duc*dhGSs_duc + GSs0*d2hGSs_duc2;
-
-  /* Second derivatives with respect to r^2 */
-  double d2GS_dr2  =  2*uc3*SQ(drc_dr)*dGS_duc - uc2*d2rc_dr2*dGS_duc + uc4*SQ(drc_dr)*d2GS_duc2;
-  double d2GSs_dr2 =  2*uc3*SQ(drc_dr)*dGSs_duc - uc2*d2rc_dr2*dGSs_duc + uc4*SQ(drc_dr)*d2GSs_duc2;
+  double d2GS_duc2 = 0., d2GSs_duc2 = 0., d2GS_dr2 = 0., d2GSs_dr2 = 0.;
+  if (ham_only != 2) {
+    d2GS_duc2  = d2GS0_duc2*hGS + 2.*dGS0_duc*dhGS_duc + GS0*d2hGS_duc2;
+    d2GSs_duc2 = d2GSs0_duc2*hGSs + 2.*dGSs0_duc*dhGSs_duc + GSs0*d2hGSs_duc2;
+    /* Second derivatives with respect to r^2 */
+    d2GS_dr2  =  2*uc3*SQ(drc_dr)*dGS_duc - uc2*d2rc_dr2*dGS_duc + uc4*SQ(drc_dr)*d2GS_duc2;
+    d2GSs_dr2 =  2*uc3*SQ(drc_dr)*dGSs_duc - uc2*d2rc_dr2*dGSs_duc + uc4*SQ(drc_dr)*d2GSs_duc2;
+  }
 	    
   
   /* prstar-mixed and third derivatives, only the noncircular flux reads them (for r3dot);
@@ -3255,3 +3264,121 @@ void eob_spin_dyn_Sproj_interp(DynamicsSpin *dyn, double var,
 }
 
 
+
+/* Hamiltonian at a point, for eccentric PA stage */
+
+/**
+ * Function: ecc_ham_core
+ * ----------------------
+ *   Hamiltonian and its derivatives at one phase-space point; NULL outputs are skipped.
+ *
+ *   @param[in]  r, prstar, pphi : point
+ *   @param[in]  dyn    : Dynamics structure
+ *   @param[out] H, dH_dr, dH_dprstar, dH_dpphi : H/mu and its derivatives
+ *   @param[out] sqrtAbyB, d2H_dprstar2_0, Heff_out : sqrt(A/B), d2H/dprstar2 at prstar = 0, Heff
+ *   @param[out] rc_out, drc_dr_out, d2rc_dr2_out, A_out, dA_out : r_c and A, with derivatives
+ *   @param[out] Heff_orb_out : orbital part of Heff
+ *   @param[out] d2H_dr2 : H_rr
+ */
+static void ecc_ham_core(double r, double prstar, double pphi, Dynamics *dyn,
+                 double *H, double *dH_dr, double *dH_dprstar, double *dH_dpphi,
+                 double *sqrtAbyB, double *d2H_dprstar2_0, double *Heff_out,
+                 double *rc_out, double *drc_dr_out, double *d2rc_dr2_out,
+                 double *A_out, double *dA_out, double *Heff_orb_out,
+                 double *d2H_dr2)
+{
+  const double nu = EOBPars->nu;
+  const int fmode = EOBPars->use_tidal && EOBPars->use_tidal_fmode_model;
+
+  /* f-mode dressing at this r, as in eob_dyn_rhs_ecc: metric reads it from dyn */
+  if (fmode) {
+    fmode_resonance_dressing_factors(r, dyn);
+    fmode_resonance_dress_QOH(dyn);
+  }
+
+  double A, B, dA, d2A, dB, d2B, Q, dQ, dQ_dprstar, d2Q, ddQ_drdprstar, d2Q_dprstar2,
+         d3Q_dr2dprstar, d3Q_drdprstar2, d3Q_dprstar3;
+  eob_metric_s(r, prstar, dyn, &A, &B, &dA, &d2A, &dB, &d2B, &Q, &dQ, &dQ_dprstar,
+               &d2Q, &ddQ_drdprstar, &d2Q_dprstar2, &d3Q_dr2dprstar, &d3Q_drdprstar2,
+               &d3Q_dprstar3);
+
+  /* r_c from r-only metric (cached by call above); with f-mode from dressed QOH */
+  double rc, drc_dr, d2rc_dr2;
+  if (fmode) {
+    eob_dyn_s_get_rc(r, nu, EOBPars->a1, EOBPars->a2, EOBPars->aK2,
+                     dyn->dressed_C_Q1, dyn->dressed_C_Q2, dyn->dressed_C_Oct1, dyn->dressed_C_Oct2,
+                     dyn->dressed_C_Hex1, dyn->dressed_C_Hex2, EOBPars->use_tidal, &rc, &drc_dr, &d2rc_dr2);
+  } else {
+    double A_r, B_r, dA_r, d2A_r, dB_r, d2B_r;
+    eob_metric_s_r_part(r, dyn, &A_r, &B_r, &dA_r, &d2A_r, &dB_r, &d2B_r, &rc, &drc_dr, &d2rc_dr2);
+  }
+  /* bare rc derivatives out (flux), adjusted ones into H, as in eob_dyn_rhs_ecc */
+  const double drc_dr_bare = drc_dr, d2rc_dr2_bare = d2rc_dr2;
+  double drc_dr_h = drc_dr, d2rc_dr2_h = d2rc_dr2;
+  if (fmode)
+    eob_dyn_s_rc_add_QOH_drvts(dyn, rc, r, EOBPars->a1, EOBPars->a2,
+                               &drc_dr_h, &d2rc_dr2_h);
+
+  double Hh, Heff, Heff_orb, dHeff_dr, dHeff_dprstar, dHeff_dpphi, d2Heff_dprstar20, d2Heff_dr2 = 0.;
+  eob_ham_s(nu, r, rc, drc_dr_h, d2rc_dr2_h, pphi, prstar,
+            EOBPars->S, EOBPars->Sstar, EOBPars->chi1, EOBPars->chi2,
+            EOBPars->X1, EOBPars->X2, EOBPars->aK2, EOBPars->cN3LO,
+            A, dA, d2A, Q, dQ, dQ_dprstar, d2Q, d2Q_dprstar2,
+            &Hh, &Heff, &Heff_orb, &dHeff_dr, &dHeff_dprstar, &dHeff_dpphi,
+            &d2Heff_dprstar20, d2H_dr2 ? &d2Heff_dr2 : NULL);   /* H_rr only when asked, it costs second derivatives of G_S */
+
+  /* eob_ham_s returns Hh = H/mu and derivatives of Heff; converting,
+     dH/dx = (dHeff/dx) / (nu * Hh) since H = sqrt(1 + 2 nu (Heff - 1)) / ... see below. */
+  const double ooH = 1.0 / (nu * Hh);
+
+  if (H)              *H              = Hh;
+  if (Heff_out)       *Heff_out       = Heff;
+  if (dH_dr)          *dH_dr          = dHeff_dr * ooH;
+  if (dH_dprstar)     *dH_dprstar     = dHeff_dprstar * ooH;
+  if (dH_dpphi)       *dH_dpphi       = dHeff_dpphi * ooH;
+  if (sqrtAbyB)       *sqrtAbyB       = sqrt(A / B);
+  if (d2H_dprstar2_0) *d2H_dprstar2_0 = d2Heff_dprstar20 * ooH;
+  if (rc_out)         *rc_out         = rc;
+  if (drc_dr_out)     *drc_dr_out     = drc_dr_bare;
+  if (d2rc_dr2_out)   *d2rc_dr2_out   = d2rc_dr2_bare;
+  if (A_out)          *A_out          = A;
+  if (dA_out)         *dA_out         = dA;
+  if (Heff_orb_out)   *Heff_orb_out   = Heff_orb;
+  /* H_rr = (Heff_rr - nu H_r^2)/(nu H) */
+  if (d2H_dr2) {
+    const double Hr = dHeff_dr * ooH;
+    *d2H_dr2 = (d2Heff_dr2 - nu*Hr*Hr) * ooH;
+  }
+}
+
+/**
+ * Function: eob_ecc_ham
+ * ---------------------
+ *   Hamiltonian and its first derivatives at one point (ecc_ham_core without H_rr).
+ *   Outputs as in ecc_ham_core; NULL ones are skipped.
+ */
+void eob_ecc_ham(double r, double prstar, double pphi, Dynamics *dyn,
+                 double *H, double *dH_dr, double *dH_dprstar, double *dH_dpphi,
+                 double *sqrtAbyB, double *d2H_dprstar2_0, double *Heff_out,
+                 double *rc_out, double *drc_dr_out, double *d2rc_dr2_out,
+                 double *A_out, double *dA_out, double *Heff_orb_out)
+{
+  ecc_ham_core(r, prstar, pphi, dyn, H, dH_dr, dH_dprstar, dH_dpphi, sqrtAbyB,
+               d2H_dprstar2_0, Heff_out, rc_out, drc_dr_out, d2rc_dr2_out,
+               A_out, dA_out, Heff_orb_out, NULL);
+}
+
+/**
+ * Function: eob_ecc_ham_rr
+ * ------------------------
+ *   H_r and H_rr at prstar = 0.
+ *
+ *   @param[in]  r, pphi : point
+ *   @param[in]  dyn     : Dynamics structure
+ *   @param[out] dH_dr, d2H_dr2 : H_r, H_rr
+ */
+void eob_ecc_ham_rr(double r, double pphi, Dynamics *dyn, double *dH_dr, double *d2H_dr2)
+{
+  ecc_ham_core(r, 0.0, pphi, dyn, NULL, dH_dr, NULL, NULL, NULL, NULL, NULL,
+               NULL, NULL, NULL, NULL, NULL, NULL, d2H_dr2);
+}
