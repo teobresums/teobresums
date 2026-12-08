@@ -165,6 +165,7 @@ enum{Ix, Iy, Iz, IN3};
 #define ECCPA_HARMONICS_DIM     (ECCPA_NODES_DIM/2) /* max harmonic of a series on N nodes */
 #define ECCPA_HARMONICS_MAX     (16)      /* harmonics kept in stored series */
 #define ECCPA_NPER_MIN          (2)       /* min samples per orbital period */
+#define ECCPA_NPER_FLOOR        (16)      /* min samples per period of reconstruction, if run starts above it */
 #define ECCPA_NEWTON_RTOL       (1e-14)   /* Newton relative tolerance (r_circ, r_c) */
 #define ECCPA_E_DIRECT          (0.02)    /* e_geo above which g(r_c), gap are differences of H */
 #define ECCPA_E_TAYLOR          (2e-4)    /* e_geo below which dr_c/dr_a, dr_c/dpphi take their e -> 0 limit */
@@ -883,6 +884,7 @@ enum {
   ECCPA_EVO_ALPHA, ECCPA_EVO_BETA, ECCPA_EVO_DADJ, ECCPA_EVO_DBDJ,
   ECCPA_EVO_FBAR_PPHI, ECCPA_EVO_FBAR_TH,
   ECCPA_EVO_RCIRC = ECCPA_EVO_FBAR_TH + ECCPA_TH_N,
+  ECCPA_EVO_HRR, ECCPA_EVO_HRRR, ECCPA_EVO_RC, ECCPA_EVO_C_RA,
   ECCPA_EVO_NVARS
 };
 
@@ -897,6 +899,8 @@ static const char* const eccpa_sec_var[] = {
   [1+ECCPA_EVO_DADJ]           = "pa_dalpha_dpphi",  [1+ECCPA_EVO_DBDJ]               = "pa_dbeta_dpphi",
   [1+ECCPA_EVO_FBAR_PPHI]      = "pa_jdot",          [1+ECCPA_EVO_FBAR_TH+ECCPA_TH_LAMBDA_MEAN] = "pa_gL",
   [1+ECCPA_EVO_FBAR_TH+ECCPA_TH_AZIMUTH] = "pa_gl",        [1+ECCPA_EVO_RCIRC]              = "pa_rcirc",
+  [1+ECCPA_EVO_HRR]            = "pa_Hrr",           [1+ECCPA_EVO_HRRR]               = "pa_Hrrr",
+  [1+ECCPA_EVO_RC]             = "pa_rc",            [1+ECCPA_EVO_C_RA]               = "pa_c_ra",
 };
 /** DEBUG export: columns of eccpa_phase.txt */
 enum { ECCPA_FINE_PPHI, ECCPA_FINE_T, ECCPA_FINE_LAM_RAD, ECCPA_FINE_LAM_AZI, ECCPA_FINE_DT, ECCPA_FINE_DLAM_RAD, ECCPA_FINE_DLAM_AZI, ECCPA_FINE_NVARS };
@@ -975,6 +979,7 @@ typedef struct tagPostAdDynamics
   /* averaged rates (eob_eccpa_rates, eob_eccpa_rates_higher) */
   double FbarE;                        /**< first-order rate of E, for adiabaticity and first step */
   double Fbar[ECCPA_C_N];                    /**< averaged rates, first order plus Fbarcorr once corrected */
+  double kappa_re[ECCPA_HARMONICS_MAX+1], kappa_im[ECCPA_HARMONICS_MAX+1];   /**< kappa_m of dt/dX on orbit of last eob_eccpa_rates */
   double Fbarcorr[ECCPA_C_N];                /**< orders beyond first */
   double Fbar2[ECCPA_C_N];                   /**< second order alone, for rate order 2 */
   double dc_dpphi[ECCPA_C_N];                /**< dc/dpphi = Fbar/Fbar[ECCPA_C_PPHI], RHS of the evolution */
@@ -1054,6 +1059,9 @@ typedef struct tagEccEvoPar
   double last_FbarE, last_FbarJ, last_dc_dpphi[ECCPA_C_N];   /* last_dc_dpphi[ECCPA_C_PPHI] is not set */
   double last_omega[ECCPA_TH_N], last_adiab;
   int    last_N;
+  /* last evaluation, which GSL asks for again as next step's start */
+  double last_u, last_y[2], last_dy[2];
+  int    last_ok;
 } EccEvoPar;
 
 /** Parameter data type */
