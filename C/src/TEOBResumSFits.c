@@ -1120,8 +1120,13 @@ void eob_nqc_point_HM_peak22_Albanesi26(Dynamics *dyn, double *A_tmp, double *dA
   const double chi_S      = 0.5*(chi1 + chi2);
   const double chi_A      = 0.5*(chi1 - chi2);
   const double S_hat      = 0.5*(X1*chi1 + X2*chi2 + delta*(X1*chi1 - X2*chi2));
-  const double chi21A     = chi_S/(1. - 1.3*nu)*delta + chi_A;
-  const double chi21D     = chi_S/(1. - 2.*nu)*delta + chi_A;
+  // FIXME: we should remove clamping, see also the (2,1) c2f in QNMHybridFitCab_HM_Albanesi26
+  /* The (2,1) amplitude fits extrapolate to a zero-crossing amplitude at small nu and high
+     positive spins: cap their spin arguments at the upper edge of the training data,
+     chi ~ 0.70 at nu -> 0 to ~0.97 at nu = 0.25. Not applied to the frequency fits. */
+  const double chi21_max  = 0.70 + 1.08*nu;
+  const double chi21A     = MIN(chi_S/(1. - 1.3*nu)*delta + chi_A, chi21_max);
+  const double chi21D     = MIN(chi_S/(1. - 2.*nu)*delta + chi_A, chi21_max);
   const double chiSdeltaA = chi_S*delta + chi_A;
   const double chi44A     = (1. - 5.*nu)*chi_S + chi_A*delta;
 
@@ -3949,8 +3954,11 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
  *  ---------------------------------------
  *  Global fits of the ringdown coefficients from the 
  *  Albanesi et al. paper (in prep), for (2,1), (2,2), (3,2), (3,3), (4,4).
- *  The (3,2) ones are for the **spheroidal** mode. Except for the (2,2), one amplitude and
- *  one phase coefficient are not fitted but fixed by the QNMs, c1f = alpha21/2, d1f = alpha21.
+ *  The (3,2) ones are for the **spheroidal** mode.
+ *  Fitted coefficients:
+ *    (2,2)       : c1f, c2f, d1f, d2f
+ *    (4,4)       : c1f, c2f, d2f;  d1f = alpha21
+ *    other modes : c2f, d2f;       c1f = alpha21/2, d1f = alpha21
  *
  *   @param[in] nu                              : symmetric mass ratio
  *   @param[in] X1                              : mass fraction of body 1
@@ -4023,35 +4031,42 @@ void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1,
       case(0):
         /* l=2, m=1 */
         c1f = 0.5*alpha21[0];
-        c2f = 4.4738111396345266*chi_eff*nu - 14.280155938085855*chi_eff*nu2 - 0.7311170906108081*chi_eff + 5.6028173050598049*chi_eff2*nu - 0.94817149427935921*chi_eff2 + 0.38507376964400675*chi_eff3 + 10.19266222387613*nu2 - 1.0261184828269041;
+        {
+          // FIXME: we should remove clamping
+          /* Same spin cap as the (2,1) amplitude at the peak, see eob_nqc_point_HM_peak22_Albanesi26 */
+          const double chi_c  = MIN(chi_eff, 0.70 + 1.08*nu);
+          const double chi_c2 = chi_c*chi_c;
+          const double chi_c3 = chi_c2*chi_c;
+          c2f = 4.7861280675438991*chi_c*nu - 16.563362825950431*chi_c*nu2 - 0.72438226832210373*chi_c + 5.0604372708611232*chi_c2*nu - 0.89550554243440905*chi_c2 + 0.33559982914166442*chi_c3 + 9.542679433160167*nu2 - 1.0266521004993898;
+        }
         d1f = alpha21[0];
         d2f = -27.438005512823011*chi_eff*nu + 53.568465878805377*chi_eff*nu2 + 4.6810389003428527*chi_eff - 18.129330694134389*chi_eff2*nu + 4.7169691878430173*chi_eff2 + 0.61866063605769406*chi_eff3 - 20.562902289666663*nu + 78.34395671694196*nu2 - 95.886048125934622*nu3 + 5.0165980346202037;
         break;
       case(1):
         /* l=2, m=2 */
-        c1f = -0.029373256962455154*S_hat*nu - 0.32687375426717719*S_hat*nu2 - 0.0086557138281421579*S_hat - 0.11015522940846775*S_hat2*nu - 0.0073492024600174382*S_hat2 - 0.021995221540226609*S_hat3 + 0.014755119094307422*nu - 0.078847769008834251*nu2 - 0.12347263018164835*nu3 + 0.08003759058203759;
-        c2f = 2.6421612140568955*S_hat*nu - 8.4147732299765181*S_hat*nu2 - 0.41614966008239274*S_hat + 1.4897772589007068*S_hat2*nu - 0.41067130394540402*S_hat2 - 0.2002680245146162*S_hat3 + 1.3589855680680956*nu - 6.6268144336742356*nu2 + 17.172046203375395*nu3 - 0.65704150680975193;
+        c1f = -0.032476268333592864*S_hat*nu - 0.3078894650731942*S_hat*nu2 - 0.0086740889508261521*S_hat - 0.10630281017890043*S_hat2*nu - 0.0077723342887431896*S_hat2 - 0.021615343652653385*S_hat3 + 0.016361717419800807*nu - 0.075869181810803113*nu2 - 0.038976785035933166*nu3 + 0.080081102293565964;
+        c2f = 2.6511161596140513*S_hat*nu - 8.2427480149534276*S_hat*nu2 - 0.4171430677303587*S_hat + 1.535153001372038*S_hat2*nu - 0.41207299620379395*S_hat2 - 0.19658062634048398*S_hat3 + 1.3662408797997825*nu - 6.6332319019183146*nu2 + 17.333915570582143*nu3 - 0.65692377682824321;
         d1f = 0.14039677976900175*S_hat*nu - 3.2393355153087131*S_hat*nu2 + 6.7569106367575378*S_hat*nu3 + 0.016096625442928263*S_hat - 0.69505376484853787*S_hat2*nu + 2.0503926987068302*S_hat2*nu2 - 0.017245632393572654*S_hat2 - 0.12048329446325803*S_hat3*nu - 0.039086082529363936*S_hat3 + 0.24139104201732736*nu - 1.28093117713117*nu2 + 2.9942232255690233*nu3 - 6.740565110837351*nu4 + 0.15455285160296106;
         d2f = -2.0366593077822022*S_hat*nu + 5.2647544650404763*S_hat*nu2 + 1.6631202591311154*S_hat - 2.8128902216317391*S_hat2*nu + 1.8871136708828014*S_hat2 + 2.0521909555494626*S_hat3 + 23.027928656652474*nu2 - 65.51652869569142*nu3 + 1.5549096983688171;
         break;
       case(3):
         /* l=3, m=2, spheroidal mode */
         c1f = 0.5*alpha21[3];
-        c2f = 1.0164522262488793*S_hat*nu - 0.45367212671294177*S_hat - 0.20384560903914789*S_hat2*nu - 0.86952076812935852*S_hat3 + 3.1845672518708517*nu + 11.967130086057789*nu2 - 38.521840094388708*nu3 - 1.0342073506103313;
+        c2f = 2.826090854610968*S_hat*nu - 9.6278315994569503*S_hat*nu2 - 0.51031845265622922*S_hat - 3.2323377018614812*S_hat2*nu + 0.40871686139002289*S_hat2 - 0.97291942852033031*S_hat3 + 3.5494992082499319*nu + 10.338755856872325*nu2 - 37.289419420376397*nu3 - 1.0826568763982063;
         d1f = alpha21[3];
         d2f = -14.25536156638346*S_hat*nu + 2.9404198510313599*S_hat*nu2 + 3.8796829423350814*S_hat - 25.056832735797915*S_hat2*nu + 4.6491349637101491*S_hat2 + 1.6722298441320991*S_hat3 - 10.695067366090159*nu + 43.153606712779499*nu2 - 145.34145100630292*nu3 + 4.3699150824886361;
         break;
       case(4):
         /* l=3, m=3 */
         c1f = 0.5*alpha21[4];
-        c2f = 4.2669000921827687*chi_eff*nu - 1.8729326968322655*chi_eff + 2.7281721671060501*chi_eff2*nu - 0.46813981558013706*chi_eff2 + 0.7592508926264282*chi_eff3 + 2.4463788701437124*nu - 10.226900619682981*nu2 - 0.93530012149583508;
+        c2f = 4.2948983521605815*chi_eff*nu - 1.8700017214472271*chi_eff + 2.3237739780026172*chi_eff2*nu - 0.38239105251624617*chi_eff2 + 0.79598259039823027*chi_eff3 + 1.3567729737353242*nu - 25.684173647551351*nu3 - 0.938036909478974;
         d1f = alpha21[4];
         d2f = -19.81605144599536*chi_eff*nu2 + 1.8391746692248969*chi_eff - 10.527483823516659*chi_eff2*nu + 2.782776383432489*chi_eff2 + 0.25841599053731368*chi_eff3 - 7.3485379922794252*nu + 78.59943036830532*nu3 + 3.0361046769903912;
         break;
       case(8):
         /* l=4, m=4 */
-        c1f = 0.5*alpha21[8];
-        c2f = 7.7438146550185749*chi_eff*nu - 16.484393711524095*chi_eff*nu2 - 0.86004896050864499*chi_eff + 3.9675792248565527*chi_eff2*nu - 0.96070955650045831*chi_eff2 - 0.24671757865303082*chi_eff3 + 3.9206133380852344*nu - 18.249504748562334*nu2 - 1.0954551595397009;
+        c1f = -0.25611032139561124*S_hat*nu + 0.47788966764634655*S_hat*nu2 + 0.91968754716626966*S_hat*nu3 - 0.0048026643047591727*S_hat - 0.46412251789386871*S_hat2*nu + 1.5239138506072194*S_hat2*nu2 - 0.035175145378365663*S_hat3*nu - 0.022416954365417213*S_hat3 + 0.29352895720277056*nu - 6.5234633056353992*nu2 + 52.359705284079972*nu3 - 123.41377892424252*nu4 + 0.087307771481732827;
+        c2f = -9.1149765408860155*S_hat*nu + 211.04989643259489*S_hat*nu2 - 701.99726123646178*S_hat*nu3 - 0.46476297831961993*S_hat + 3.5550366255997861*S_hat2*nu - 17.721796956927786*S_hat2*nu2 + 0.37879800528051211*S_hat2 - 2.8436322623062282*S_hat3*nu - 0.6529791575315248*S_hat3 - 1.5093205750124796*S_hat2*S_hat2 - 0.096069324508374604*nu + 34.542119444007035*nu2 - 158.76153372218656*nu3 - 0.87276780188956626;
         d1f = alpha21[8];
         d2f = -13.028293761914369*chi_eff*nu + 3.0878400767202701*chi_eff - 20.90463371920924*chi_eff2*nu + 4.2825407376106979*chi_eff2 - 192.72140398490055*nu2 + 919.90044033042204*nu3 + 3.1302213595614519;
         break;
