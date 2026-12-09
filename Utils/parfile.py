@@ -43,8 +43,9 @@ PARKEYS = {
     'coalescence_angle': ['Reference coalescence phase', 'float', 0 ],
     'use_mode_lm': ['List of modes to use', 'int list', "[1]" ],
     'output_lm': ['List of modes to output', 'int list', "[1]" ],
-    'kpostpeak': ['List of modes for which NQCs are extracted from the pospeak template', 'int list', "[0,3,6,7,8]"] ,
-    'ringdown_model': ['Merger-ringdown model: Nagar20/Gonzalez25/Pompili23/auto (auto: Gonzalez25 for BHNS, Nagar20 otherwise); it sets kpostpeak, knqcpeak22 unless given', 'str', "auto" ],
+    'knqcpeak22': ['List of modes with NQC and ringdown attached at the (2,2) peak, from the fits there (default: set by ringdown_model)', 'int list', None] ,
+    'kpostpeak': ['List of modes whose NQC values are read off their ringdown template (default: set by ringdown_model)', 'int list', None] ,
+    'ringdown_model': ['Merger-ringdown model: Nagar20/Gonzalez25/Pompili23/Albanesi26/auto (auto: Gonzalez25 for BHNS, Nagar20 otherwise); it sets kpostpeak, knqcpeak22 unless given', 'str', "auto" ],
     #
     'postadiabatic_dynamics': ['Turn on/off the postadiabatic approximation', 'str', "yes" ],
     'postadiabatic_dynamics_N': ['Use the N-th order PA (default=8)', 'int', 8 ],

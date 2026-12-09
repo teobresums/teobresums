@@ -82,9 +82,9 @@ int eob_flx_nc_active_n = 0;
 void EOBParameters_alloc (EOBParameters **eobp)
 {
   *eobp = (EOBParameters *) calloc(1, sizeof(EOBParameters));
-  if (eobp == NULL)
+  RD    = (RDdata *) calloc(1, sizeof(RDdata));
+  if (*eobp == NULL || RD == NULL)
     errorexit("Out of memory");
-  RD = (RDdata *) calloc(1, sizeof(RDdata));
 } 
 
 /** 
@@ -1760,6 +1760,31 @@ int eob_set_params(int default_choice, int firstcall)
     if (!RD->postpeak_ok[k]) {
       if (DEBUG) printf("ERROR: ringdown_model %s cannot take the NQC values of mode %d from its template.\n", ringdown_model_opt[EOBPars->ringdown_model], k);
       return 1;
+    }
+  }
+
+  /* check user inputs for RD */
+  if (eob_wav_ringdown == &eob_wav_ringdown_v1) {
+    if (EOBPars->omglm_mrg_size > 0) {
+      if (DEBUG) printf("ERROR: Overwriting omglm_mrg is not supported with QNMHybridFitCab.\n");
+      return 1;
+    }
+    if (!EOBPars->use_spins && (EOBPars->delta_omglm_mrg_size + EOBPars->delta_alphalm0_size + EOBPars->delta_omglm0_size > 0)) {
+      if (DEBUG) printf("ERROR: Merger frequency and QNM frequency, damping time deviations incompatible with QNMHybridFitCab if usespins == 0.\n");
+      return 1;
+    }
+    if (EOBPars->use_spins && EOBPars->delta_omglm_mrg_size > 0) {
+      if (DEBUG) printf("ERROR: Merger frequency deviation incompatible with QNMHybridFitCab.\n");
+      return 1;
+    }
+  }
+  for (int i = 0; i < EOBPars->c4phi_lm_size; i++) {
+    const int k = EOBPars->c4phi_lm_k[i];
+    for (int j = 0; j < EOBPars->knqcpeak22_size; j++) {
+      if (EOBPars->knqcpeak22[j] == k && DUNEQUAL(EOBPars->c4phi_lm[i], 0., 1e-9)) {
+        if (DEBUG) printf("ERROR: c4phi_lm must be zero for modes in knqcpeak22.\n");
+        return 1;
+      }
     }
   }
 

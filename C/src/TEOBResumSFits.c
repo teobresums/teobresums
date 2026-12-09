@@ -2690,16 +2690,10 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
       if (VERBOSE) printf("Overwriting A_mrg with user-specified values\n");
       overwrite_mode_array(Amrg, EOBPars->Alm_mrg, EOBPars->Alm_mrg_k, EOBPars->Alm_mrg_size);
     }
-    if (EOBPars->omglm_mrg_size > 0) {
-      errorexit("Overwriting omglm_mrg is not supported with QNMHybridFitCab.");
-    }
 
     /* Apply user-input deviations from merger amplitude */
     if (EOBPars->delta_Alm_mrg_size > 0)
       apply_mode_deviations(Amrg, EOBPars->delta_Alm_mrg, EOBPars->delta_Alm_mrg_k, EOBPars->delta_Alm_mrg_size);
-    /* Throw error if deviations from merger or QNM frequencies are in input */
-    if (EOBPars->delta_omglm_mrg_size + EOBPars->delta_alphalm0_size + EOBPars->delta_omglm0_size > 0)
-      errorexit("Merger frequency and QNM frequency, damping time deviations incompatible with QNMHybridFitCab if usespins == 0.\n");
     
   } else {
 
@@ -2764,9 +2758,6 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
     double omgmx_eq     =  omgmx_eq_c/omgmx_eq_d;
     double omgmx        =  (0.481958619443355 * nu2 + 0.223976694441952 * nu + 0.273813064427363) * omgmx_eq;
 
-    /* Throw error if merger frequency deviation given in input */
-    if (EOBPars->delta_omglm_mrg_size > 0)
-      errorexit("Merger frequency deviation incompatible with QNMHybridFitCab.\n");
     
     /* the peak of the h22 metric (strain) waveform.*/
     /* Special scaling and independent variables used for the fit. AN& GR 2017*/	
@@ -2784,9 +2775,6 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
     if (EOBPars->Alm_mrg_size > 0) {
       if (VERBOSE) printf("Overwriting A_mrg with user-specified values\n");
       overwrite_mode_array(Amrg, EOBPars->Alm_mrg, EOBPars->Alm_mrg_k, EOBPars->Alm_mrg_size);
-    }
-    if (EOBPars->omglm_mrg_size > 0) {
-      errorexit("Overwriting omega_mrg is not supported with QNMHybridFitCab.");
     }
 
     /* Apply merger amplitude deviation */
@@ -3948,14 +3936,6 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
         }
       }
     }
-    if (EOBPars->c4phi_lm_size > 0) {
-      for (int i=0; i<EOBPars->c4phi_lm_size; i++) {
-        if (EOBPars->c4phi_lm_k[i] == k) {
-          if (DUNEQUAL(EOBPars->c4phi_lm[i], 0., 1e-9))
-            errorexit("c4phi_lm must be zero for modes in knqcpeak22.\n");
-        }
-      }
-    }
 
     /* As in pyseobnr, c1f of the (2,2) such that the amplitude cannot grow after the peak (their sigmaR is -sigmar) */
     if (k == 1 && -c[k].sigmar > 2.*c1f*tanh(c2f))
@@ -4147,14 +4127,6 @@ void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1,
       for (int i=0; i<EOBPars->c3phi_lm_size; i++) {
         if (EOBPars->c3phi_lm_k[i] == k) {
           d2f = EOBPars->c3phi_lm[i];
-        }
-      }
-    }
-    if (EOBPars->c4phi_lm_size > 0) {
-      for (int i=0; i<EOBPars->c4phi_lm_size; i++) {
-        if (EOBPars->c4phi_lm_k[i] == k) {
-          if (DUNEQUAL(EOBPars->c4phi_lm[i], 0., 1e-9))
-            errorexit("c4phi_lm must be zero for modes in knqcpeak22.\n");
         }
       }
     }
