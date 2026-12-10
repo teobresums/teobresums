@@ -3079,6 +3079,11 @@ void Dynamics_push (Dynamics **dyn, int size)
     if ((*dyn)->data[v] == NULL) errorexit("Out of memory.");
     /* if (dn>0) memset( (*dyn)->data[v] + n, 0, dn * sizeof(double) ); */
   }
+  /* wavc only if allocated, see EOBRun */
+  if ((*dyn)->wavc[0]) {
+    for (int v = 0; v < EOB_WAVC_NVARS; v++)
+      (*dyn)->wavc[v] = realloc((*dyn)->wavc[v], size * sizeof(double));
+  }
   (*dyn)->size = size; 
 }
 
@@ -3333,6 +3338,8 @@ void Dynamics_free (Dynamics *dyn)
   if (dyn->time) free(dyn->time);
   for (int v = 0; v < EOB_DYNAMICS_NVARS; v++)
     if (dyn->data[v]) free(dyn->data[v]);
+  for (int v = 0; v < EOB_WAVC_NVARS; v++)
+    if (dyn->wavc[v]) free(dyn->wavc[v]);
   if (dyn->spins) dyn->spins = NULL;
   free(dyn);
 }

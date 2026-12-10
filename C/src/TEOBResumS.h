@@ -213,6 +213,22 @@ enum{
 };
 static const char* eob_var[] = {"r","phi","Pphi","MOmega","ddor","Prstar","MOmega_orb","E"};
 
+/** r.h.s. quantities stored for the wvf, see Dynamics.wavc */
+enum{
+  WAVC_H,
+  WAVC_HEFF,
+  WAVC_JHAT,
+  WAVC_ROMEGA,
+  WAVC_OMG,
+  WAVC_DDOTR,
+  WAVC_RDOT,
+  WAVC_R2DOT,
+  WAVC_R3DOT,
+  WAVC_OMEGADOT,
+  WAVC_OMEGA2DOT,
+  EOB_WAVC_NVARS
+};
+
 #define KMAX (35) /** Multipolar linear index, max value */
 #define KMAX_FLX (54) /** Multipolar linear index in the flux, max value (l <= 10, 22PN flm) */
 #define NFLX_L11_13 (9) /** Flux-only multipoles l = 11, 12, 13, m = l-2, l-1, l */
@@ -634,6 +650,9 @@ typedef struct tagDynamics
   double dt, t_stop, ti;        /**< timestep, stopping time, current time */
   int ode_timestep;             /**< ODE timestep type */
   bool ode_stop, ode_stop_MOmgpeak, ode_stop_radius;  /**< flag to stop ode, stop after Omgpeak, stop after radius */
+
+  /* r.h.s. quantities per step for the wvf, allocated only with the cache (Dali + NQC) */
+  double *wavc[EOB_WAVC_NVARS];
 
   /* arrays */
   int size;
@@ -1186,6 +1205,7 @@ extern void (*eob_wav_hlm)(); /* defined in TEOBResumSPars.c */
 void eob_wav_hlm_circ(Dynamics *dyn, Waveform_lm_t *hlm);
 void eob_wav_hlm_ecc(Dynamics *dyn, Waveform_lm_t *hlm);
 void eob_wav_hlm_ecc_sigmoid(Dynamics *dyn, Waveform_lm_t *hlm);
+void wavc_load(Dynamics *dyn, int i);
 extern void (*eob_wav_deltalm)(); /* defined in TEOBResumSPars.c */
 void eob_wav_deltalm_v1(double Hreal,double Omega,double nu, double *dlm);
 void eob_wav_deltalm_HM(double Hreal,double Omega,double nu, double *dlm);

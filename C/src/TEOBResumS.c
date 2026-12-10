@@ -371,6 +371,17 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   Waveform_lm_alloc (&hlm, size, "hlm", EOBPars->use_mode_lm,EOBPars->use_mode_lm_size); 
   Waveform_lm_t_alloc (&hlm_t); 
 
+  /* With the cache on (Dali + NQC), store the quantities the waveform needs during the
+     dynamics and compute the waveform only afterwards, when the sigmoid is applied.
+     Avoids evaluating the r.h.s. twice. Off when the spins are reprojected, where chi1, chi2 evolve.
+     The quantities are stored only if the dynamics uses the r.h.s. of the sigmoid pass (not for quasi-circular LMR) */
+  const int use_wav_scalar_cache = (EOBPars->model == MODEL_DALI) &&
+    (EOBPars->nqc_coefs_hlm != NQC_HLM_NONE) && !(use_spins == MODE_SPINS_GENERIC && EOBPars->project_spins);
+  if (use_wav_scalar_cache && p_eob_dyn_rhs == &eob_dyn_rhs_ecc) {
+    for (int v = 0; v < EOB_WAVC_NVARS; v++)
+      dyn->wavc[v] = malloc(size * sizeof(double));
+  }
+
   /* Integrate spin dynamics before EOB dyn if projecting */
   if (use_spins == MODE_SPINS_GENERIC && EOBPars->project_spins) {
     int tmp_nqc = EOBPars->nqc_coefs_flx;
@@ -509,11 +520,26 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       }
       
       p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn); 
-      eob_wav_hlm(dyn, hlm_t);      
-      for (int k = 0; k < KMAX; k++) {
-        if((hlm->kmask[k])){
-	  hlm->ampli[k][i] = hlm_t->ampli[k];
-	  hlm->phase[k][i] = hlm_t->phase[k]; 
+      if (dyn->wavc[0]) {
+        dyn->wavc[WAVC_H][i]         = dyn->H;
+        dyn->wavc[WAVC_HEFF][i]      = dyn->Heff;
+        dyn->wavc[WAVC_JHAT][i]      = dyn->jhat;
+        dyn->wavc[WAVC_ROMEGA][i]    = dyn->r_omega;
+        dyn->wavc[WAVC_OMG][i]       = dyn->Omg;
+        dyn->wavc[WAVC_DDOTR][i]     = dyn->ddotr;
+        dyn->wavc[WAVC_RDOT][i]      = dyn->rdot;
+        dyn->wavc[WAVC_R2DOT][i]     = dyn->r2dot;
+        dyn->wavc[WAVC_R3DOT][i]     = dyn->r3dot;
+        dyn->wavc[WAVC_OMEGADOT][i]  = dyn->Omegadot;
+        dyn->wavc[WAVC_OMEGA2DOT][i] = dyn->Omega2dot;
+      }
+      if (!use_wav_scalar_cache) {
+        eob_wav_hlm(dyn, hlm_t);
+        for (int k = 0; k < KMAX; k++) {
+          if((hlm->kmask[k])){
+            hlm->ampli[k][i] = hlm_t->ampli[k];
+            hlm->phase[k][i] = hlm_t->phase[k];
+          }
         }
       }
 
@@ -627,6 +653,20 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     dyn->store = dyn->noflx = 1;
     p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn); 
     dyn->store = dyn->noflx = 0;
+    if (dyn->wavc[0] && store_dynamics) {
+      /* the loop does not store i = 0 */
+      dyn->wavc[WAVC_H][0]         = dyn->H;
+      dyn->wavc[WAVC_HEFF][0]      = dyn->Heff;
+      dyn->wavc[WAVC_JHAT][0]      = dyn->jhat;
+      dyn->wavc[WAVC_ROMEGA][0]    = dyn->r_omega;
+      dyn->wavc[WAVC_OMG][0]       = dyn->Omg;
+      dyn->wavc[WAVC_DDOTR][0]     = dyn->ddotr;
+      dyn->wavc[WAVC_RDOT][0]      = dyn->rdot;
+      dyn->wavc[WAVC_R2DOT][0]     = dyn->r2dot;
+      dyn->wavc[WAVC_R3DOT][0]     = dyn->r3dot;
+      dyn->wavc[WAVC_OMEGADOT][0]  = dyn->Omegadot;
+      dyn->wavc[WAVC_OMEGA2DOT][0] = dyn->Omega2dot;
+    }
     eob_wav_hlm(dyn, hlm_t); 
     
     /* Append waveform to arrays */
@@ -756,7 +796,12 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     dyn->store = dyn->noflx = 1;
     p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn); 
     dyn->store = dyn->noflx = 0;
-    eob_wav_hlm(dyn, hlm_t); 
+    if (use_wav_scalar_cache) {
+      /* store t, full wvf after the dynamics */
+      hlm_t->time = dyn->t;
+    } else {
+      eob_wav_hlm(dyn, hlm_t);
+    }
 
     if (use_spins) {
       dyn->MOmg = dyn->Omg_orb;
@@ -856,6 +901,19 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       dyn->data[EOB_PRSTAR][iter] = dyn->prstar;
       dyn->data[EOB_OMGORB][iter] = dyn->Omg_orb;
       dyn->data[EOB_E0][iter] 	  = dyn->E;
+      if (dyn->wavc[0]) {
+        dyn->wavc[WAVC_H][iter]         = dyn->H;
+        dyn->wavc[WAVC_HEFF][iter]      = dyn->Heff;
+        dyn->wavc[WAVC_JHAT][iter]      = dyn->jhat;
+        dyn->wavc[WAVC_ROMEGA][iter]    = dyn->r_omega;
+        dyn->wavc[WAVC_OMG][iter]       = dyn->Omg;
+        dyn->wavc[WAVC_DDOTR][iter]     = dyn->ddotr;
+        dyn->wavc[WAVC_RDOT][iter]      = dyn->rdot;
+        dyn->wavc[WAVC_R2DOT][iter]     = dyn->r2dot;
+        dyn->wavc[WAVC_R3DOT][iter]     = dyn->r3dot;
+        dyn->wavc[WAVC_OMEGADOT][iter]  = dyn->Omegadot;
+        dyn->wavc[WAVC_OMEGA2DOT][iter] = dyn->Omega2dot;
+      }
     }
 
     /* Stop integration if reached max time */    
@@ -959,6 +1017,33 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   dyn->tOmg_pk = tOmg_pk;
   
  END_ODE_EVOLUTION:;
+
+  /* cache skipped wf computation; compute here for systems that either (i) did not merge
+     or (ii) do not have NQCs/mrg-rd attachment */
+  if (use_wav_scalar_cache && store_dynamics &&
+      (EOBPars->binary == BINARY_BNS || dyn->data[EOB_RAD][size-1] >= 3.)) {
+    for (int i = 0; i < size; i++) {
+      dyn->t = dyn->time[i];
+      if (dyn->wavc[0]) {
+        wavc_load(dyn, i);
+      } else {
+        dyn->y[EOB_EVOLVE_PHI]    = dyn->data[EOB_PHI][i];
+        dyn->y[EOB_EVOLVE_RAD]    = dyn->data[EOB_RAD][i];
+        dyn->y[EOB_EVOLVE_PPHI]   = dyn->data[EOB_PPHI][i];
+        dyn->y[EOB_EVOLVE_PRSTAR] = dyn->data[EOB_PRSTAR][i];
+        dyn->store = dyn->noflx = 1;
+        p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn);
+        dyn->store = dyn->noflx = 0;
+      }
+      eob_wav_hlm(dyn, hlm_t);
+      for (int k = 0; k < KMAX; k++) {
+        if (hlm->kmask[k]) {
+          hlm->ampli[k][i] = hlm_t->ampli[k];
+          hlm->phase[k][i] = hlm_t->phase[k];
+        }
+      }
+    }
+  }
  
   /* Unwrap phase for higher modes */
   if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (EOBPars->use_flm == USEFLM_22PN) || (ecc != 0.)) {
@@ -1013,8 +1098,12 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
         dyn->y[EOB_EVOLVE_RAD]    = dyn->data[EOB_RAD][i];
         dyn->y[EOB_EVOLVE_PPHI]   = dyn->data[EOB_PPHI][i];
         dyn->y[EOB_EVOLVE_PRSTAR] = dyn->data[EOB_PRSTAR][i];
-        eob_dyn_rhs_ecc(dyn->t, dyn->y, dyn->dy, dyn);
-      
+        if (dyn->wavc[0]) {
+          wavc_load(dyn, i);   /* stored r.h.s. quantities */
+        } else {
+          eob_dyn_rhs_ecc(dyn->t, dyn->y, dyn->dy, dyn);
+        }
+
         eob_wav_hlm_ecc_sigmoid(dyn, hlm_t);
         for (int k = 0; k < KMAX; k++) {
           if((hlm->kmask[k])){
