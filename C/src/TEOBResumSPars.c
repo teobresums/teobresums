@@ -245,6 +245,8 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
   eobp->postadiabatic_dynamics_rmin=14.; // minimum radius (end of PA dynamics)
   eobp->postadiabatic_dynamics_stop=0;   // stop after post-adiabatic dynamics 
   eobp->postadiabatic_dynamics_dr=0.1;            // PA step dr = 0.1 
+  eobp->hlm_inspiral_nodes=0;      // 0: per sample; 1: radial nodes + splines
+  eobp->hlm_inspiral_nodes_dr=0.5;
 
   eobp->A_pot=A_5PNlog; 
   eobp->D_pot=D_3PN;
@@ -480,6 +482,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
     eobp->nqc_coefs_flx             = NQC_FLX_NONE;
     eobp->use_flm                   = USEFLM_22PN;
     eobp->use_flm_h                 = USEFLM_H_HM;
+    eobp->hlm_inspiral_nodes        = 1;
     eobp->use_a6c_fits              = a6c_fits_NO;
     eobp->use_cN3LO_fits            = cN3LO_fits_NO;
     eobp->A_pot                     = A_6p5PNP16;
@@ -607,6 +610,10 @@ int eob_set_params(int default_choice, int firstcall)
 
   if ((EOBPars->ecc != 0.) || (EOBPars->r_hyp != 0.))
     EOBPars->model = MODEL_DALI;
+
+  /* hlm_inspiral_nodes: quasi-circular orbits only */
+  if ((EOBPars->ecc > 1e-4) || (EOBPars->r_hyp != 0.))
+    EOBPars->hlm_inspiral_nodes = 0;
 
   if (EOBPars->spin_flx == SPIN_FLX_NOPT) {
     PRERR("spin_flx undefined");
@@ -2030,6 +2037,12 @@ if (STREQUAL(val, nqc_hlm_opt[eobp->nqc_coefs_hlm])) break;
   if (STREQUAL(key,"postadiabatic_dynamics_stop")) {
     eobp->postadiabatic_dynamics_stop = YESNO2INT(string_trim(val));
   }
+  if (STREQUAL(key,"hlm_inspiral_nodes")) {
+    eobp->hlm_inspiral_nodes = YESNO2INT(string_trim(val));
+  }
+  if (STREQUAL(key,"hlm_inspiral_nodes_dr")) {
+    eobp->hlm_inspiral_nodes_dr = par_get_d(val);
+  }
 
   /* Evolution settings */
 
@@ -2404,6 +2417,8 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_rmin", eobp->postadiabatic_dynamics_rmin);
   fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_dr", eobp->postadiabatic_dynamics_dr);
   fprintf(f,"%s = \"%s\"\n", "postadiabatic_dynamics_stop", INT2YESNO(eobp->postadiabatic_dynamics_stop));
+  fprintf(f,"%s = \"%s\"\n", "hlm_inspiral_nodes", INT2YESNO(eobp->hlm_inspiral_nodes));
+  fprintf(f,"%s = %.16f\n" , "hlm_inspiral_nodes_dr", eobp->hlm_inspiral_nodes_dr);
 
   /* Deviations */
   fprintf(f,"%s = %f\n", "delta_a6c", eobp->delta_a6c);

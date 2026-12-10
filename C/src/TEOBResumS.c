@@ -1090,8 +1090,16 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     
     /* Over-writing waveform in the eccentric case - adding sigmoid */
     if ((EOBPars->nqc_coefs_hlm != NQC_HLM_NONE) && (EOBPars->model == MODEL_DALI)) {
-   
-      for (int i = 0; i < size; i++) {
+
+      /* inspiral (r > 12) on radial nodes, per sample near merger */
+      int istart = 0;
+      if (EOBPars->hlm_inspiral_nodes) {
+        int iend = 0;
+        while (iend < size && dyn->data[EOB_RAD][iend] > 12.) iend++;
+        if (iend >= 4 && eob_wav_hlm_inspiral_nodes(dyn, hlm, iend) == OK) istart = iend;
+      }
+
+      for (int i = istart; i < size; i++) {
         dyn->store = 1;
         dyn->t = dyn->time[i];
         dyn->y[EOB_EVOLVE_PHI]    = dyn->data[EOB_PHI][i];

@@ -774,6 +774,10 @@ typedef struct tagEOBParameters
   double postadiabatic_dynamics_dr;                     /**< Radial step for PA */
   double postadiabatic_dynamics_rmin;                   /**< Minimum radius to reach for PA (default=14)*/
 
+  /* inspiral multipoles on radial nodes */
+  int hlm_inspiral_nodes;                               /**< Inspiral multipoles (r > 12) on radial nodes + splines */
+  double hlm_inspiral_nodes_dr;                         /**< Node spacing in r for hlm_inspiral_nodes */
+
   /* spin dynamics */
   int spin_dyn_size;                                    /**< Size of spin dynamics arrays */
   double spin_odes_omg_stop, spin_odes_t_stop;          /**< Stopping frequency and time for spin dynamics */
@@ -892,6 +896,13 @@ void vect_cross3(double *a, double *b, double *c);
 void vect_rotate(int axis, double angle, double *vx_p, double *vy_p, double *vz_p);
 void vect_rotate3(int axis, double angle, double *v);
 void interp_spline(double *t, double *y, int n, double *ti, int ni, double *yi);
+int cspline_grid_setup(const double *t, int n, double *h, double *l, double *mu);
+int find_intervals_sorted(const double *t, int n, const double *ti, int ni, int *idx);
+void interp_cspline_shared_grid(const double *t, const double *y, int n,
+                                const double *ti, const int *idx, int ni,
+                                const double *h, const double *l, const double *mu,
+                                double *b, double *c, double *d,
+                                double *alpha, double *z, double *yi);
 void interp_spline_checklim(double *t, double *y, int n, double *ti, int ni, double *yi);
 void interp_spline_omp(double *t, double *y, int n, double *ti, int ni, double *yi);
 int find_point_bisection(double x, int n, double *xp, int o);
@@ -1206,6 +1217,7 @@ void eob_wav_hlm_circ(Dynamics *dyn, Waveform_lm_t *hlm);
 void eob_wav_hlm_ecc(Dynamics *dyn, Waveform_lm_t *hlm);
 void eob_wav_hlm_ecc_sigmoid(Dynamics *dyn, Waveform_lm_t *hlm);
 void wavc_load(Dynamics *dyn, int i);
+int eob_wav_hlm_inspiral_nodes(Dynamics *dyn, Waveform_lm *hlm, int iend);
 extern void (*eob_wav_deltalm)(); /* defined in TEOBResumSPars.c */
 void eob_wav_deltalm_v1(double Hreal,double Omega,double nu, double *dlm);
 void eob_wav_deltalm_HM(double Hreal,double Omega,double nu, double *dlm);

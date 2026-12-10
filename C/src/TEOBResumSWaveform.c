@@ -9738,6 +9738,87 @@ void wavc_load(Dynamics *dyn, int i)
   dyn->Omega4dot = 0.;
 }
 
+/**
+ * Function: eob_wav_hlm_inspiral_nodes
+ * ------------------------------------
+ *   Multipoles on samples [0, iend) from radial nodes about hlm_inspiral_nodes_dr apart:
+ *   amplitude and phase + m phi are computed on the nodes and cubic-splined in time.
+ *   Ref.: arXiv:2611.32840, Supplemental Material.
+ *
+ *   @param[in]     dyn  : dynamics, with the cache if allocated
+ *   @param[in,out] hlm  : multipoles
+ *   @param[in]     iend : one past the last sample
+ *   @return OK, or ERROR if the spline grid fails
+ */
+int eob_wav_hlm_inspiral_nodes(Dynamics *dyn, Waveform_lm *hlm, int iend)
+{
+  const double *t   = dyn->time;
+  const double *r   = dyn->data[EOB_RAD];
+  const double *phi = dyn->data[EOB_PHI];
+
+  /* nodes, end points included */
+  int nn = (int)((r[0] - r[iend-1])/EOBPars->hlm_inspiral_nodes_dr) + 1;
+  if (nn < 4)    nn = 4;
+  if (nn > iend) nn = iend;
+  int    *inode = malloc(nn * sizeof(int));
+  double *tn    = malloc(nn * sizeof(double));
+  double *An    = malloc(KMAX * nn * sizeof(double));
+  double *Rn    = malloc(KMAX * nn * sizeof(double));
+  for (int j = 0; j < nn; j++)
+    inode[j] = (int) lround((double) j*(iend - 1)/(nn - 1));
+
+  Waveform_lm_t hlm_t;
+  for (int j = 0; j < nn; j++) {
+    const int i = inode[j];
+    dyn->store = 1;
+    dyn->t = t[i];
+    if (dyn->wavc[0]) {
+      wavc_load(dyn, i);
+    } else {
+      dyn->y[EOB_EVOLVE_PHI]    = phi[i];
+      dyn->y[EOB_EVOLVE_RAD]    = r[i];
+      dyn->y[EOB_EVOLVE_PPHI]   = dyn->data[EOB_PPHI][i];
+      dyn->y[EOB_EVOLVE_PRSTAR] = dyn->data[EOB_PRSTAR][i];
+      eob_dyn_rhs_ecc(dyn->t, dyn->y, dyn->dy, dyn);
+    }
+    eob_wav_hlm_ecc_sigmoid(dyn, &hlm_t);
+    tn[j] = t[i];
+    for (int k = 0; k < KMAX; k++) {
+      if (!hlm->kmask[k]) continue;
+      An[k*nn + j] = hlm_t.ampli[k];
+      Rn[k*nn + j] = hlm_t.phase[k] - MINDEX[k]*phi[i];
+    }
+  }
+
+  /* shared spline grid for all modes */
+  int    *iseg  = malloc(iend * sizeof(int));
+  double *h     = malloc((nn - 1) * sizeof(double));
+  double *l     = malloc(nn * sizeof(double));
+  double *mu    = malloc(nn * sizeof(double));
+  double *b     = malloc(nn * sizeof(double));
+  double *c     = malloc(nn * sizeof(double));
+  double *d     = malloc(nn * sizeof(double));
+  double *alpha = malloc(nn * sizeof(double));
+  double *z     = malloc(nn * sizeof(double));
+  int status = find_intervals_sorted(tn, nn, t, iend, iseg);
+  if (status == OK) status = cspline_grid_setup(tn, nn, h, l, mu);
+  if (status == OK) {
+    for (int k = 0; k < KMAX; k++) {
+      if (!hlm->kmask[k]) continue;
+      double *Rk = Rn + k*nn;
+      for (int j = 1; j < nn; j++)   /* continuous phase */
+        Rk[j] -= TwoPi*round((Rk[j] - Rk[j-1])/TwoPi);
+      interp_cspline_shared_grid(tn, An + k*nn, nn, t, iseg, iend, h, l, mu, b, c, d, alpha, z, hlm->ampli[k]);
+      interp_cspline_shared_grid(tn, Rk, nn, t, iseg, iend, h, l, mu, b, c, d, alpha, z, hlm->phase[k]);
+      for (int i = 0; i < iend; i++)
+        hlm->phase[k][i] += MINDEX[k]*phi[i];
+    }
+  }
+  free(inode); free(tn); free(An); free(Rn); free(iseg);
+  free(h); free(l); free(mu); free(b); free(c); free(d); free(alpha); free(z);
+  return status;
+}
+
 
 /**
   * Function: eob_wav_flm_old

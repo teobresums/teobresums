@@ -983,7 +983,7 @@ void vect_rotate3(int axis, double angle, double *v)
  *   @param[out] mu: forward-elimination multipliers, sized n
  *   @return OK, or ERROR if n<2 or t[] is not strictly increasing
  */
-static int cspline_grid_setup(const double *t, int n, double *h, double *l, double *mu)
+int cspline_grid_setup(const double *t, int n, double *h, double *l, double *mu)
 {
   if (n < 2) return ERROR;
   for (int i = 0; i < n-1; i++) {
@@ -1050,7 +1050,7 @@ static void natural_cspline_coefs_fast(const double *y, int n,
  *   @return OK, or ERROR if n<2, t[] is not strictly increasing, or
  *           ti[] is not non-decreasing
  */
-static int find_intervals_sorted(const double *t, int n, const double *ti, int ni, int *idx)
+int find_intervals_sorted(const double *t, int n, const double *ti, int ni, int *idx)
 {
   if (n < 2) return ERROR;
   for (int j = 0; j < n-1; j++)
@@ -1089,11 +1089,11 @@ static int find_intervals_sorted(const double *t, int n, const double *ti, int n
  *   @param[out] z:     pre-allocated scratch, sized n, filled by natural_cspline_coefs_fast
  *   @param[out] yi:    interpolated y values, size ni
  */
-static void interp_cspline_shared_grid(const double *t, const double *y, int n,
-                                        const double *ti, const int *idx, int ni,
-                                        const double *h, const double *l, const double *mu,
-                                        double *b, double *c, double *d,
-                                        double *alpha, double *z, double *yi)
+void interp_cspline_shared_grid(const double *t, const double *y, int n,
+                                const double *ti, const int *idx, int ni,
+                                const double *h, const double *l, const double *mu,
+                                double *b, double *c, double *d,
+                                double *alpha, double *z, double *yi)
 {
   natural_cspline_coefs_fast(y, n, h, l, mu, b, c, d, alpha, z);
   for (int k = 0; k < ni; k++) {

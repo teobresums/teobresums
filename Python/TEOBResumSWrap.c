@@ -292,6 +292,12 @@ int SetOptionalVariables(PyObject* dict){
   if ( PyDict_GetItemString(dict, "postadiabatic_dynamics_dr") != NULL ) {
     EOBPars->postadiabatic_dynamics_dr = PyFloat_AsDouble(PyDict_GetItemString(dict, "postadiabatic_dynamics_dr"));
   }
+  if ( PyDict_GetItemString(dict, "hlm_inspiral_nodes") != NULL ) {
+    EOBPars->hlm_inspiral_nodes = YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "hlm_inspiral_nodes")));
+  }
+  if ( PyDict_GetItemString(dict, "hlm_inspiral_nodes_dr") != NULL ) {
+    EOBPars->hlm_inspiral_nodes_dr = PyFloat_AsDouble(PyDict_GetItemString(dict, "hlm_inspiral_nodes_dr"));
+  }
   
   /* rc and flm */
   if ( PyDict_GetItemString(dict, "centrifugal_radius") != NULL ) { 
