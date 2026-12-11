@@ -6487,11 +6487,12 @@ void eob_set_nqc_basis(NQCbasis *b, int *kmask, double *r, double *w, double *pr
       n2[0][j] = cbrt(SQ(w[j]))*n1[0][j];
       n5[0][j] = cbrt(SQ(w[j]))*n4[0][j];
     }
-    /* l=3, l=4 & l=5. In Dali only if a spin is not positive */
+    /* l=3, l=4 & l=5. In Dali only if a spin is not positive. A mixed mode keeps the n5 of the (2,2),
+       otherwise its phase drifts away from that of its base mode during the plunge */
     // FIXME: condition on spins bad for non-spinning limit
     if (nqc_basis == NQC_BASIS_GIOTTO || chi1 <= 0. || chi2 <= 0.) {
       for (int k=2; k<14; k++) {
-        if(kmask[k]) n5[k][j] = cbrt(SQ(w[j]))*n4[k][j];
+        if(kmask[k] && RD->kbase[k] < 0) n5[k][j] = cbrt(SQ(w[j]))*n4[k][j];
       }
     }
     if (nqc_basis != NQC_BASIS_DALI) continue;
@@ -6501,7 +6502,7 @@ void eob_set_nqc_basis(NQCbasis *b, int *kmask, double *r, double *w, double *pr
     for (int i=0; i<3; i++) {
       if(kmask[kk[i]]){
         n2[kk[i]][j] = cbrt(SQ(w[j]))*n1[kk[i]][j];
-        n5[kk[i]][j] = cbrt(SQ(w[j]))*n4[kk[i]][j];
+        if (RD->kbase[kk[i]] < 0) n5[kk[i]][j] = cbrt(SQ(w[j]))*n4[kk[i]][j];
       }
     }
     /* l=5, m=5. n3 only so that the three-condition matrix is not singular */
@@ -6580,7 +6581,8 @@ void eob_nqc_basis_derivatives(NQCbasis *b, int *kmask, double dt, int use_D2)
  *   NR amplitude, frequency and their time derivatives at the NQC point, per mode.
  *   From the fits chosen by nqc_point (NQC_POINT_*), then the user values (Alm_nqc, ...)
  *   and the deviations (delta_*lm_nqc).
- *   d2A and d2omg only for NQC_POINT_HM_D2, otherwise NULL.
+ *   d2A and d2omg only for NQC_POINT_HM_D2, otherwise NULL. The values, with d2A also for two
+ *   conditions, are stored in RD for the mixed modes in eob_wav_ringdown_attach.
  *
  *   @param[in]  dyn       : dynamics
  *   @param[in]  nqc_point : fits, NQC_POINT_*
@@ -6598,15 +6600,17 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
   const double Mbh  = EOBPars->Mbhf;
   const double abh  = EOBPars->abhf;
 
-  double A_tmp, dA_tmp, d2A_tmp, omg_tmp, domg_tmp, d2omg_tmp;
-  double alpha1[KMAX], omega1[KMAX];
-  double c1A[KMAX], c2A[KMAX], c3A[KMAX], c4A[KMAX];
-  double c1phi[KMAX], c2phi[KMAX], c3phi[KMAX], c4phi[KMAX];
+  /* d2A also with two conditions, for the mixed modes in eob_wav_ringdown_attach */
+  const int with_d2A = (d2A != NULL);
+  double d2A_buf[KMAX];
+  if (!with_d2A) d2A = d2A_buf;
+
+  double A_tmp, dA_tmp, omg_tmp, domg_tmp;
 
   for (int k=0; k<KMAX; k++) {
     A[k]   = dA[k]   = 0.;
     omg[k] = domg[k] = 0.;
-    if (d2A != NULL)   d2A[k]   = 0.;
+    d2A[k]   = 0.;
     if (d2omg != NULL) d2omg[k] = 0.;
   }
 
@@ -6621,59 +6625,43 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
 
   } else {
 
-    /* fits for the modes, then template coefficients for the modes in kpostpeak */
-    if (nqc_point == NQC_POINT_BHNS) {
-      QNMHybridFitCab_BHNS_HM(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                              c1A, c2A, c3A, c4A, c1phi, c2phi, c3phi, c4phi, alpha1, omega1);
-      eob_nqc_point_BHNS_HM(dyn, A, dA, omg, domg);
-    } else {
-      QNMHybridFitCab_HM(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                         c1A, c2A, c3A, c4A, c1phi, c2phi, c3phi, c4phi, alpha1, omega1);
-      /* modes in knqcpeak22 take the template coefficients at the (2,2) peak */
-      if (nqc_point == NQC_POINT_HM)
-        QNMHybridFitCab_HM_Pompili23(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                                     c1A, c2A, c3A, c4A, c1phi, c2phi, c3phi, c4phi, alpha1, omega1);
-      eob_nqc_point_HM(dyn, A, dA, omg, domg);
-      eob_nqc_point_HM_peak22(dyn, A, dA, omg, domg);
-    }
+    /* template coefficients and NQC targets of the model, at the (2,2) peak for the modes in
+       knqcpeak22, then template values for the modes in kpostpeak. The BHNS NQC keeps the
+       fits of every mode, also of those in knqcpeak22 */
+    // CHECKME: recomputed rather than read from RD->coef; they can differ in some edge cases,
+    // e.g. with NQC_POINT_HM_D2 or for BHNS
+    RingdownCoefs coef[KMAX] = {{0}};
+    RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
+    if (nqc_point == NQC_POINT_HM)
+      RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
+    RD->targets(dyn, A, dA, d2A, omg, domg);
+    if (nqc_point != NQC_POINT_BHNS)
+      RD->targets_peak22(dyn, A, dA, d2A, omg, domg);
 
-    /* modes in kpostpeak take the values read off the ringdown template, at its start
-       (tau = 0) for the modes attached at the (2,2) peak, 2 M later otherwise */
-    int modesatpeak22[KMAX];
-    set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
+    /* modes in kpostpeak take the values read off the ringdown template at the NQC point,
+       dt_nqc after the template start */
+    double dt_match[KMAX], dt_nqc[KMAX];
+    eob_nqc_mode_offsets(dt_match, dt_nqc);
     for (int j=0; j<EOBPars->kpostpeak_size; j++) {
       const int k = EOBPars->kpostpeak[j];
       const int l = LINDEX[k];
-      c1A[k] /= sqrt((l+2)*(l+1)*l*(l-1));
-      c4A[k] /= sqrt((l+2)*(l+1)*l*(l-1));
-
-      if (nqc_point == NQC_POINT_HM_D2) {
-        eob_nqc_point_postpeak_d2(Mbh, c1A[k], c2A[k], c3A[k], c4A[k],
-                                  c1phi[k], c2phi[k], c3phi[k], c4phi[k], alpha1[k], omega1[k],
-                                  &A_tmp, &dA_tmp, &d2A_tmp, &omg_tmp, &domg_tmp, &d2omg_tmp);
-        d2A[k]   = d2A_tmp;
-        d2omg[k] = d2omg_tmp;
-      } else {
-        const double tau_postpeak = modesatpeak22[k] ? 0. : 2./Mbh;
-        eob_nqc_point_postpeak(tau_postpeak, Mbh, c1A[k], c2A[k], c3A[k], c4A[k],
-                               c1phi[k], c2phi[k], c3phi[k], c4phi[k], alpha1[k], omega1[k],
-                               &A_tmp, &dA_tmp, &omg_tmp, &domg_tmp);
-      }
-      A[k]    = A_tmp;
-      dA[k]   = dA_tmp;
-      omg[k]  = omg_tmp;
-      domg[k] = domg_tmp;
+      const double rwz = sqrt((l+2)*(l+1)*l*(l-1));
+      RingdownCoefs c = coef[k]; /* RWZ-normalized amplitude */
+      c.a1 /= rwz; c.a4 /= rwz; c.a5 /= rwz; c.Apeak /= rwz;
+      double d2omg_k;
+      p_eob_wav_ringdown_template_derivs(dt_nqc[k], &c, &A[k], &dA[k], &d2A[k], &omg[k], &domg[k], &d2omg_k);
+      if (d2omg != NULL) d2omg[k] = d2omg_k;
     }
   }
 
   /* user values, if any */
   int n_user = EOBPars->Alm_nqc_size + EOBPars->dAlm_nqc_size + EOBPars->omglm_nqc_size + EOBPars->domglm_nqc_size;
-  if (d2A != NULL) n_user += EOBPars->d2Alm_nqc_size + EOBPars->d2omglm_nqc_size;
+  if (with_d2A) n_user += EOBPars->d2Alm_nqc_size + EOBPars->d2omglm_nqc_size;
   if (n_user > 0) {
     if (VERBOSE) printf("Overwriting NQC point quantities with user-specified values.\n");
     if (EOBPars->Alm_nqc_size > 0)    overwrite_mode_array(A,    EOBPars->Alm_nqc,    EOBPars->Alm_nqc_k,    EOBPars->Alm_nqc_size);
     if (EOBPars->dAlm_nqc_size > 0)   overwrite_mode_array(dA,   EOBPars->dAlm_nqc,   EOBPars->dAlm_nqc_k,   EOBPars->dAlm_nqc_size);
-    if (d2A != NULL && EOBPars->d2Alm_nqc_size > 0) overwrite_mode_array(d2A, EOBPars->d2Alm_nqc, EOBPars->d2Alm_nqc_k, EOBPars->d2Alm_nqc_size);
+    if (with_d2A && EOBPars->d2Alm_nqc_size > 0) overwrite_mode_array(d2A, EOBPars->d2Alm_nqc, EOBPars->d2Alm_nqc_k, EOBPars->d2Alm_nqc_size);
     if (EOBPars->omglm_nqc_size > 0)  overwrite_mode_array(omg,  EOBPars->omglm_nqc,  EOBPars->omglm_nqc_k,  EOBPars->omglm_nqc_size);
     if (EOBPars->domglm_nqc_size > 0) overwrite_mode_array(domg, EOBPars->domglm_nqc, EOBPars->domglm_nqc_k, EOBPars->domglm_nqc_size);
     if (d2omg != NULL && EOBPars->d2omglm_nqc_size > 0) overwrite_mode_array(d2omg, EOBPars->d2omglm_nqc, EOBPars->d2omglm_nqc_k, EOBPars->d2omglm_nqc_size);
@@ -6692,11 +6680,21 @@ void eob_set_nqc_point(Dynamics *dyn, int nqc_point,
     printf("NR values for NQC determination:\n");
     PRFORMd("A22_mrg",A[1]);
     PRFORMd("dA22_mrg",dA[1]);
-    if (d2A != NULL) PRFORMd("d2A22_mrg",d2A[1]);
+    if (with_d2A) PRFORMd("d2A22_mrg",d2A[1]);
     PRFORMd("omg22_mrg",omg[1]);
     PRFORMd("domg22_mrg",domg[1]);
     if (d2omg != NULL) PRFORMd("d2omg22_mrg",d2omg[1]);
   }
+
+  /* the targets of the run, for the mixed modes in eob_wav_ringdown_attach */
+  for (int k=0; k<KMAX; k++) {
+    RD->A_nqc[k]    = A[k];
+    RD->dA_nqc[k]   = dA[k];
+    RD->d2A_nqc[k]  = d2A[k];
+    RD->omg_nqc[k]  = omg[k];
+    RD->domg_nqc[k] = domg[k];
+  }
+  RD->nqc_set = 1;
 }
 
 /**
@@ -6980,12 +6978,36 @@ void eob_output_nqc_basis(NQCbasis *b, double *t, int k, int derivatives)
 }
 
 /**
+ * Function: eob_nqc_mode_offsets
+ * ------------------------------
+ *   Time offsets of each mode, in M. The ringdown template of mode k starts dt_match[k]
+ *   after the (2,2) merger tmrg22, its NQC point is dt_nqc[k] after the template start.
+ *   Modes in knqcpeak22 start RD->dt_peak22 after tmrg22 with the NQC point there, the
+ *   others start eob_nqc_deltat_lm later with the NQC point RD->dt_nqc after.
+ *
+ *   @param[out] dt_match : template start minus tmrg22, per mode
+ *   @param[out] dt_nqc   : NQC point minus template start, per mode
+ */
+void eob_nqc_mode_offsets(double *dt_match, double *dt_nqc)
+{
+  int modesatpeak22[KMAX];
+  set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
+
+  double dtmrg[KMAX];
+  eob_nqc_deltat_lm(dtmrg);
+
+  for (int k=0; k<KMAX; k++) {
+    dt_match[k] = modesatpeak22[k] ? RD->dt_peak22[k] : dtmrg[k];
+    dt_nqc[k]   = modesatpeak22[k] ? 0. : RD->dt_nqc;
+  }
+}
+
+/**
  * Function: eob_nqc_times
  * -----------------------
  *   Merger time tmrg and NQC time t_NQC of each mode, in M.
- *   The (2,2) merges at tOmg_pk - DeltaT_nqc - 2, the other modes eob_nqc_deltat_lm later,
- *   the modes in knqcpeak22 together with the (2,2). The NQC point is 2 M after tmrg, or at
- *   tmrg for the modes in knqcpeak22. The ringdown template starts at tmrg, attached at t_NQC.
+ *   The (2,2) merges at tmrg22 = tOmg_pk - DeltaT_nqc - 2, the other modes at the offsets
+ *   of eob_nqc_mode_offsets. The ringdown template starts at tmrg, attached at t_NQC.
  *
  *   @param[in]  dyn   : dynamics, with tOmg_pk
  *   @param[out] tmrg  : merger time per mode, or NULL
@@ -6998,17 +7020,14 @@ double eob_nqc_times(Dynamics *dyn, double *tmrg, double *t_NQC)
   const double DeltaT_nqc = eob_nqc_timeshift(EOBPars->nu, EOBPars->chi1);
   const double tNQC = dyn->tOmg_pk - DeltaT_nqc;
 
-  int modesatpeak22[KMAX];
-  set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
-
-  double dtmrg[KMAX];
-  eob_nqc_deltat_lm(dtmrg);
+  double dt_match[KMAX], dt_nqc[KMAX];
+  eob_nqc_mode_offsets(dt_match, dt_nqc);
 
   const double tmrg22 = tNQC - 2.;
   for (int k=0; k<KMAX; k++) {
-    const double tk = modesatpeak22[k] ? tmrg22 : tmrg22 + dtmrg[k];
+    const double tk = tmrg22 + dt_match[k];
     if (tmrg != NULL)  tmrg[k]  = tk;
-    if (t_NQC != NULL) t_NQC[k] = modesatpeak22[k] ? tmrg22 : tk + 2.;
+    if (t_NQC != NULL) t_NQC[k] = tk + dt_nqc[k];
   }
 
   return tNQC;
@@ -7925,91 +7944,94 @@ void eob_wav_hlmNQC_ecc_sigmoid(double  nu, double  r, double  prstar, double  O
  * -----------------------------------
  *   Ringdown waveform template
  * 
- *   @param[in] x             : time
- *   @param[in] a1,a2,a3,a4   : amplitude coefficients
- *   @param[in] b1,b2,b3,b4   : phase coefficients
- *   @param[in] sigmar,sigmai : Complex QNM frequency
- *   @param[in] alpha2,Amrg   : not used, same arguments as eob_wav_ringdown_template_td
- *   @param[out] psi          : waveform
+ *   @param[in]  x   : time
+ *   @param[in]  c   : coefficients of the mode, a1 ... sigmai
+ *   @param[out] psi : waveform
  */
-void eob_wav_ringdown_template(double x, double a1, double a2, double a3, double a4, double b1, double b2, double b3, double b4,
-                               double sigmar, double sigmai, double alpha2, double Amrg, double *psi)
+void eob_wav_ringdown_template(double x, RingdownCoefs *c, double *psi)
 {  
-  double amp   = ( a1 * tanh(a2*x +a3) + a4 ) ;
-  double phase = -b1*log((1. + b3*exp(-b2*x) + b4*exp(-2.*b2*x))/(1.+b3+b4));   
-  psi[0] = amp * exp(-sigmar*x); /* amplitude */
-  psi[1] = - (phase - sigmai*x); /* phase, minus sign in front by convention */
+  double amp   = ( c->a1 * tanh(c->a2*x + c->a3) + c->a4 ) ;
+  double phase = -c->b1*log((1. + c->b3*exp(-c->b2*x) + c->b4*exp(-2.*c->b2*x))/(1.+c->b3+c->b4));   
+  psi[0] = amp * exp(-c->sigmar*x); /* amplitude */
+  psi[1] = - (phase - c->sigmai*x); /* phase, minus sign in front by convention */
+}
+
+/** 
+ * Function: eob_wav_ringdown_template_Albanesi26
+ * ----------------------------------------------
+ *   Ringdown waveform template of Albanesi+ (in prep): eob_wav_ringdown_template with an extra
+ *   a5/cosh term in the amplitude, so with a5 = 0 it is that one, for the modes the model takes
+ *   from 2001.09082. The Albanesi+ modes have b4 = 0. The argument of the log is kept positive,
+ *   since out of the domain of the fits b2, b3 can make it cross zero right after the attachment.
+ * 
+ *   @param[in]  x   : time
+ *   @param[in]  c   : coefficients of the mode, a1 ... a5, b1 ... b4, sigmar, sigmai
+ *   @param[out] psi : waveform
+ */
+void eob_wav_ringdown_template_Albanesi26(double x, RingdownCoefs *c, double *psi)
+{
+  const double z      = c->a2*x + c->a3;
+  const double amp    = c->a1*tanh(z) + c->a4 + c->a5/cosh(z);
+  double       logarg = (1. + c->b3*exp(-c->b2*x) + c->b4*exp(-2.*c->b2*x))/(1. + c->b3 + c->b4);
+  if (!(logarg > 0.)) logarg = 1e-300; /* also catches NaN */
+  const double phase  = -c->b1*log(logarg);
+  psi[0] = amp * exp(-c->sigmar*x); /* amplitude */
+  psi[1] = - (phase - c->sigmai*x); /* phase, minus sign in front by convention */
 }
 
 /**
- * Function: eob_wav_ringdown_attach
- * ---------------------------------
- *   Attach the ringdown template p_eob_wav_ringdown_template to the modes in hlm->kmask,
- *   from the first sample at or after the NQC time of each mode, with the phase matched there.
+ * Function: eob_wav_ringdown_template_derivs
+ * ------------------------------------------
+ *   Amplitude, frequency and their derivatives of eob_wav_ringdown_template, at x, in the
+ *   units of x and of the coefficients (time in M). With psi[0] = A, psi[1] = phi, omg = dphi/dx.
  *
- *   @param[in]     dyn           : dynamics
- *   @param[in,out] hlm           : waveform
- *   @param[in]     a1,a2,a3,a4   : amplitude coefficients, per mode
- *   @param[in]     b1,b2,b3,b4   : phase coefficients, per mode
- *   @param[in]     sigmar,sigmai : complex QNM frequency, per mode
- *   @param[in]     alpha2,Apeak  : tidal-disruption template only, per mode, or NULL
+ *   @param[in]  x    : time from the template start
+ *   @param[in]  c    : coefficients of the mode
+ *   @param[out] A, dA, d2A, omg, domg, d2omg : values at x
  */
-void eob_wav_ringdown_attach(Dynamics *dyn, Waveform_lm *hlm,
-                             double *a1, double *a2, double *a3, double *a4,
-                             double *b1, double *b2, double *b3, double *b4,
-                             double *sigmar, double *sigmai, double *alpha2, double *Apeak)
+static void eob_wav_ringdown_template_derivs_amp5(double x, RingdownCoefs *c,
+                                                  double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg)
 {
-  const double ooMbh = 1./EOBPars->Mbhf;
+  /* amplitude a1 tanh(z) + a4 + a5 sech(z), z = a2 x + a3, times exp(-sigmar x) */
+  const double z  = c->a2*x + c->a3;
+  const double th = tanh(z), sh = 1./cosh(z);
+  const double amp   = c->a1*th + c->a4 + c->a5*sh;
+  const double damp  = c->a2*(c->a1*SQ(sh) - c->a5*sh*th);
+  const double d2amp = SQ(c->a2)*(-2.*c->a1*SQ(sh)*th + c->a5*sh*(1. - 2.*SQ(sh)));
+  const double e = exp(-c->sigmar*x);
+  *A   = amp*e;
+  *dA  = (damp - c->sigmar*amp)*e;
+  *d2A = (d2amp - 2.*c->sigmar*damp + SQ(c->sigmar)*amp)*e;
 
-  /* dynsize < size, since the wf has been extended, but the two time arrays agree up to dynsize */
-  const int dynsize = dyn->size;
-  const int size = hlm->size;
-  double *t = hlm->time;
+  /* phase b1 log N + sigmai x, N = 1 + b3 u + b4 u^2, u = exp(-b2 x) */
+  const double u   = exp(-c->b2*x);
+  const double N   = 1. + c->b3*u + c->b4*u*u;
+  const double N1  = -c->b2*(c->b3*u + 2.*c->b4*u*u);
+  const double N2  = SQ(c->b2)*(c->b3*u + 4.*c->b4*u*u);
+  const double N3  = -c->b2*SQ(c->b2)*(c->b3*u + 8.*c->b4*u*u);
+  const double r1 = N1/N, r2 = N2/N, r3 = N3/N;
+  *omg   = c->sigmai + c->b1*r1;
+  *domg  = c->b1*(r2 - r1*r1);
+  *d2omg = c->b1*(r3 - 3.*r2*r1 + 2.*r1*r1*r1);
+}
 
-  if (VERBOSE) {
-    PRFORMi("ringdown_dynamics_size",dynsize);
-    PRFORMi("ringdown_waveform_size",size);
-    PRFORMd("ringdown_tOmg_pk",dyn->tOmg_pk);           /* units of M */
-    PRFORMd("ringdown_tOmg_pk_Mbh",dyn->tOmg_pk*ooMbh); /* units of the final black-hole mass */
-  }
+void eob_wav_ringdown_template_derivs(double x, RingdownCoefs *c,
+                                      double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg)
+{
+  RingdownCoefs c0 = *c;
+  c0.a5 = 0.;
+  eob_wav_ringdown_template_derivs_amp5(x, &c0, A, dA, d2A, omg, domg, d2omg);
+}
 
-  /** Merger and NQC time of each mode, in M */
-  double tmrg[KMAX], t_NQC[KMAX];
-  eob_nqc_times(dyn, tmrg, t_NQC);
-  if (VERBOSE) PRFORMd("ringdown_tmrgA22",tmrg[1]*ooMbh);
-
-  int modesatpeak22[KMAX];
-  set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
-
-  for (int k = 0; k < KMAX; k++) {
-    if (!hlm->kmask[k]) continue;
-
-    /* template starts at tmrg, in units of Mbh. fact = 1/Mbh for the modes attached at the peak of the (2,2) */
-    const double tmatch = tmrg[k]*ooMbh;
-    const double fact   = modesatpeak22[k] ? ooMbh : 1.;
-    const double alpha2_k = (alpha2 != NULL) ? alpha2[k] : 0.;
-    const double Apeak_k  = (Apeak != NULL) ? Apeak[k] : 0.;
-
-    /* Ringdown attached at the first sample at or after the NQC point. Shift by 1e-8 so that
-       a sample equal to t_NQC up to roundoff counts as the NQC point, not as the one before */
-    int index_rng = find_point_bisection(t_NQC[k] - 1.e-8, size, t, 1) + 1;
-    if (index_rng > dynsize - 1) index_rng = dynsize - 1;
-
-    /* match the phase at index_rng */
-    double psi[2];
-    p_eob_wav_ringdown_template((t[index_rng]*ooMbh - tmatch)/fact,
-                                a1[k], a2[k], a3[k], a4[k], b1[k], b2[k], b3[k], b4[k],
-                                sigmar[k], sigmai[k], alpha2_k, Apeak_k, psi);
-    const double Deltaphi = psi[1] - hlm->phase[k][index_rng];
-
-    for (int j = index_rng; j < size; j++) {
-      p_eob_wav_ringdown_template((t[j]*ooMbh - tmatch)/fact,
-                                  a1[k], a2[k], a3[k], a4[k], b1[k], b2[k], b3[k], b4[k],
-                                  sigmar[k], sigmai[k], alpha2_k, Apeak_k, psi);
-      hlm->phase[k][j] = psi[1] - Deltaphi;
-      hlm->ampli[k][j] = (nNegAmp[k] == 1) ? -psi[0] : psi[0];
-    }
-  }
+/**
+ * Function: eob_wav_ringdown_template_derivs_Albanesi26
+ * -----------------------------------------------------
+ *   As eob_wav_ringdown_template_derivs, for eob_wav_ringdown_template_Albanesi26.
+ */
+void eob_wav_ringdown_template_derivs_Albanesi26(double x, RingdownCoefs *c,
+                                                 double *A, double *dA, double *d2A, double *omg, double *domg, double *d2omg)
+{
+  eob_wav_ringdown_template_derivs_amp5(x, c, A, dA, d2A, omg, domg, d2omg);
 }
 
 /** 
@@ -8218,12 +8240,13 @@ int eob_wav_ringdown_v1(Dynamics *dyn, Waveform_lm *hlm)
 
       /* Calculate Deltaphi */
       t0 = t_lm[k][idx[k]] - tmrg[k]; 
-      eob_wav_ringdown_template(t0, a1[k], a2[k], a3[k], a4[k], b1[k], b2[k], b3[k], b4[k], sigma[0][k], sigma[1][k], 0., 0., psi);
+      RingdownCoefs c = {a1[k], a2[k], a3[k], a4[k], 0., b1[k], b2[k], b3[k], b4[k], sigma[0][k], sigma[1][k], 0., 0., -1};
+      eob_wav_ringdown_template(t0, &c, psi);
       Deltaphi[k] = psi[1] - hlm->phase[k][idx[k]];
       /* Compute and attach ringdown */
       for (int j = idx[k]; j < size ; j++ ) {   
         tm = t_lm[k][j] - tmrg[k];
-        eob_wav_ringdown_template(tm, a1[k], a2[k], a3[k], a4[k], b1[k], b2[k], b3[k], b4[k], sigma[0][k], sigma[1][k], 0., 0., psi);
+        eob_wav_ringdown_template(tm, &c, psi);
         hlm->phase[k][j] = psi[1] - Deltaphi[k];
         hlm->ampli[k][j] = psi[0];
       }
@@ -8239,17 +8262,15 @@ int eob_wav_ringdown_v1(Dynamics *dyn, Waveform_lm *hlm)
 
 }
 	
-/** 
- * Function: eob_wav_ringdown_HM
- * -----------------------------
- *   Ringdown calculation and match to the dynamics
- *   This refers to the higher modes paper: arXiv:2001.09082
- * 
- *   @param[in]  dyn : dynamics
- *   @param[out] hlm : waveform
- *   @return         : 0 if successful
-*/
-int eob_wav_ringdown_HM(Dynamics *dyn, Waveform_lm *hlm)
+/**
+ * Function: eob_wav_ringdown_coefs_HM
+ * -----------------------------------
+ *   Ringdown template coefficients of every mode, from the fits of arXiv:2001.09082, and from
+ *   RD->coefs_peak22 for the modes in knqcpeak22, whose template time is in M.
+ *
+ *   @param[out] coef : coefficients per mode
+ */
+void eob_wav_ringdown_coefs_HM(RingdownCoefs *coef)
 {
   const double Mbh   = EOBPars->Mbhf;
   const double abh   = EOBPars->abhf;
@@ -8260,27 +8281,221 @@ int eob_wav_ringdown_HM(Dynamics *dyn, Waveform_lm *hlm)
   const double X2    = EOBPars->X2;
   const double aK    = EOBPars->a1+EOBPars->a2;
 
-  double tmrg[KMAX];
-  eob_nqc_times(dyn, tmrg, NULL);
+  RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
+
+  /* Overwrite the modes attached at the peak */
+  RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
+
+  int modesatpeak22[KMAX];
+  set_multipolar_idx_mask (modesatpeak22, KMAX, EOBPars->knqcpeak22, EOBPars->knqcpeak22_size, 0);
+  for (int k = 0; k < KMAX; k++)
+    if (modesatpeak22[k]) coef[k].kbase = RD->kbase[k];
+}
+
+/**
+ * Function: eob_wav_ringdown_coefs_point_Pompili23
+ * ------------------------------------------------
+ *   Constrained coefficients of a Pompili+ 2303.18039 template from the amplitude, its time
+ *   derivative and the frequency at the attachment, keeping the fitted ones in c.
+ *   d2A is not used.
+ *
+ *   @param[in,out] c       : template coefficients
+ *   @param[in]     A, dA   : amplitude and its time derivative, in M
+ *   @param[in]     d2A     : second time derivative of the amplitude, in M
+ *   @param[in]     omg     : frequency, in M
+ */
+void eob_wav_ringdown_coefs_point_Pompili23(RingdownCoefs *c, double A, double dA, double d2A, double omg)
+{
+  QNMHybridFitCab_Pompili23_constrained(A, dA, omg, c->sigmar, c->sigmai, c->a2, c->a3, c->b2, c->b3,
+                                        &c->a1, &c->a4, &c->b1);
+}
+
+/**
+ * Function: eob_wav_ringdown_coefs_point_Albanesi26
+ * -------------------------------------------------
+ *   Constrained coefficients of an Albanesi+ (in prep) template from the amplitude, its first two
+ *   time derivatives and the frequency at the attachment, keeping the fitted ones in c.
+ *
+ *   @param[in,out] c       : template coefficients
+ *   @param[in]     A, dA   : amplitude and its time derivative, in M
+ *   @param[in]     d2A     : second time derivative of the amplitude, in M
+ *   @param[in]     omg     : frequency, in M
+ */
+void eob_wav_ringdown_coefs_point_Albanesi26(RingdownCoefs *c, double A, double dA, double d2A, double omg)
+{
+  QNMHybridFitCab_Albanesi26_constrained(A, dA, d2A, omg, c->sigmar, c->sigmai, c->a2, c->a3, c->b2, c->b3,
+                                         &c->a1, &c->a4, &c->a5, &c->b1);
+}
+
+/**
+ * Function: eob_wav_ringdown_attach
+ * ---------------------------------
+ *   Attach the ringdown template p_eob_wav_ringdown_template of mode k at the NQC point.
+ *   Template starts (x = 0) at tmrg, and replaces the waveform from the first sample at
+ *   or after t_NQC, with the phase matched there.
+ *   Either:
+ *    - t_NQC = tmrg + 2 M (default);
+ *    - t_NQC = tmrg if mode in knqcpeak22 (see eob_nqc_mode_offsets).
+ * 
+ *   With c->kbase >= 0 the template is for the spheroidal mode S_lm, mixed with the base mode
+ *   (l-1,m) already attached, Pompili+ 2303.18039 Sec. II C. Then 
+ *        h_lm = mu*(m,l,l-1)/mu*(m,l-1,l-1) h_(l-1)m + mu*(m,l,l) S_lm,
+ *   and the constrained template coefficients come from S_lm at the attachment, through eob_wav_ringdown_coefs_point.
+ *
+ *   @param[in]     k       : mode
+ *   @param[in,out] hlm     : waveform
+ *   @param[in]     dynsize : size of the dynamics, the last sample the attachment can use
+ *   @param[in]     tmrg    : start of the template, in M
+ *   @param[in]     t_NQC   : NQC time, in M
+ *   @param[in]     c       : template coefficients of mode k
+ */
+void eob_wav_ringdown_attach(int k, Waveform_lm *hlm, int dynsize, double tmrg, double t_NQC, RingdownCoefs *c)
+{
+  const int size = hlm->size;
+  double *t = hlm->time;
+
+  /* template starts at tmrg, template time in M */
+  const double tmatch = tmrg;
+
+  /* Ringdown attached at the first sample at or after the NQC point. Shift by 1e-8 so that
+     a sample equal to t_NQC up to roundoff counts as the NQC point, not as the one before */
+  int index_rng = find_point_bisection(t_NQC - 1.e-8, size, t, 1) + 1;
+  if (index_rng > dynsize - 1) index_rng = dynsize - 1;
+
+  const int kb = c->kbase;
+  const int j0 = index_rng;
+  int mix = (kb >= 0 && hlm->kmask[kb] && j0 >= 1 && j0 <= dynsize - 2);
+
+  /* the base mode and S_lm at j0-1, j0, j0+1, from the modes before the attachment */
+  double complex cmix = 0., mu_lml = 0., S[3];
+  if (mix) {
+    const int l = LINDEX[k], m = MINDEX[k];
+    const double af = EOBPars->abhf;
+    mu_lml = eob_wav_ringdown_mixing_mu(m, l, l, af);
+    cmix   = eob_wav_ringdown_mixing_mu(m, l, l-1, af)/eob_wav_ringdown_mixing_mu(m, l-1, l-1, af);
+    for (int s = 0; s < 3; s++) {
+      const double complex h_s  = hlm->ampli[k][j0-1+s]*cexp(-I*hlm->phase[k][j0-1+s]);
+      const double complex hb_s = hlm->ampli[kb][j0-1+s]*cexp(-I*hlm->phase[kb][j0-1+s]);
+      S[s] = (h_s - cmix*hb_s)/mu_lml;
+    }
+    /* (4,3) vanishes for equal masses and spins, then attach the template to the mode itself */
+    if (cabs(S[1]) < 1e-10) mix = 0;
+
+  } 
+  
+  if (!mix) {
+    /* match the phase at index_rng */
+    double psi[2];
+    p_eob_wav_ringdown_template(t[index_rng] - tmatch, c, psi);
+    const double Deltaphi = psi[1] - hlm->phase[k][index_rng];
+
+    for (int j = index_rng; j < size; j++) {
+      p_eob_wav_ringdown_template(t[j] - tmatch, c, psi);
+      hlm->phase[k][j] = psi[1] - Deltaphi;
+      hlm->ampli[k][j] = (nNegAmp[k] == 1) ? -psi[0] : psi[0];
+    }
+    return;
+  }
+
+  /* amplitude, its first two derivatives, frequency and phase of S_lm at j0. From
+     S = (h_lm - cmix h_(l-1)m)/mu and its derivatives, with h = A exp(-i phi): the phases from the
+     waveform, A, dA, d2A, omg, domg from the NQC targets, which the NQC imposes there (but d2A).
+     Otherwise, e.g. without NQC, from the waveform by finite differences */
+  const double dts = t[j0+1] - t[j0-1];
+  int targets = RD->nqc_set;
+  for (int i = 0; i < EOBPars->knqcpeak22_size; i++)
+    if (EOBPars->knqcpeak22[i] == kb) targets *= 2;
+  targets = (targets == 2) && (RD->dt_peak22[k] == RD->dt_peak22[kb]);
+  double AS, dAS, d2AS, omS, phiS;
+  if (targets) {
+    const int kk[2] = {k, kb};
+    double complex z[2], zp[2], zpp[2];
+    for (int i = 0; i < 2; i++) {
+      const int q = kk[i];
+      const int l = LINDEX[q];
+      /* the targets are RWZ-normalized, the waveform is not; and its amplitude is signed, see nNegAmp */
+      const double fac = ((hlm->ampli[q][j0] >= 0.) ? 1. : -1.)*sqrt((l+2)*(l+1)*l*(l-1));
+      const double A = fac*RD->A_nqc[q], dA = fac*RD->dA_nqc[q], d2A = fac*RD->d2A_nqc[q];
+      const double om = RD->omg_nqc[q], dom = RD->domg_nqc[q];
+      const double complex e = cexp(-I*hlm->phase[q][j0]);
+      z[i]   = A*e;
+      zp[i]  = (dA - I*A*om)*e;
+      zpp[i] = ((d2A - A*om*om) - I*(2.*dA*om + A*dom))*e;
+    }
+    const double complex Z   = (z[0]   - cmix*z[1])/mu_lml;
+    const double complex Zp  = (zp[0]  - cmix*zp[1])/mu_lml;
+    const double complex Zpp = (zpp[0] - cmix*zpp[1])/mu_lml;
+    AS   = cabs(Z);
+    dAS  = creal(Zp*conj(Z))/AS;
+    omS  = -cimag(Zp*conj(Z))/SQ(AS);
+    d2AS = (creal(Zpp*conj(Z)) + SQ(cabs(Zp)) - SQ(dAS))/AS;
+    phiS = carg(Z);
+  } else {
+    AS   = cabs(S[1]);
+    dAS  = (cabs(S[2]) - cabs(S[0]))/dts;
+    d2AS = 4.*(cabs(S[2]) - 2.*AS + cabs(S[0]))/SQ(dts);
+    omS  = -carg(S[2]/S[0])/dts;
+    phiS = carg(S[1]);
+  }
+  RingdownCoefs cs = *c;
+  if (RD->d2A_ok[k]) eob_wav_ringdown_coefs_point(&cs, AS, dAS, d2AS, omS);
+  else               eob_wav_ringdown_coefs_point_Pompili23(&cs, AS, dAS, d2AS, omS); /* no d2A fit, a5 = 0 from the fits */
+
+  /* match the phase of S_lm at j0, then mix with the base mode, already attached */
+  double psi[2];
+  p_eob_wav_ringdown_template(t[j0] - tmatch, &cs, psi);
+  const double Deltaphi = psi[1] + phiS;
+
+  double complex hprev = hlm->ampli[k][j0-1]*cexp(-I*hlm->phase[k][j0-1]);
+  for (int j = j0; j < size; j++) {
+    p_eob_wav_ringdown_template(t[j] - tmatch, &cs, psi);
+    const double complex Srd = psi[0]*cexp(-I*(psi[1] - Deltaphi));
+    const double complex hb  = hlm->ampli[kb][j]*cexp(-I*hlm->phase[kb][j]);
+    const double complex h   = cmix*hb + mu_lml*Srd;
+    hlm->ampli[k][j] = (nNegAmp[k] == 1) ? -cabs(h) : cabs(h);
+    hlm->phase[k][j] = hlm->phase[k][j-1] - carg(h/hprev);
+    hprev = h;
+  }
+}
+
+/** 
+ * Function: eob_wav_ringdown_HM
+ * -----------------------------
+ *   Ringdown of every mode in hlm->kmask, with the coefficients of eob_wav_ringdown_coefs,
+ *   attached by eob_wav_ringdown_attach.
+ * 
+ *   @param[in]  dyn : dynamics
+ *   @param[out] hlm : waveform
+ *   @return         : 0 if successful
+*/
+int eob_wav_ringdown_HM(Dynamics *dyn, Waveform_lm *hlm)
+{
+  const double ooMbh = 1./EOBPars->Mbhf;
+
+  /* dynsize < size, since the wf has been extended, but the two time arrays agree up to dynsize */
+  const int dynsize = dyn->size;
+  const int size = hlm->size;
+
+  if (VERBOSE) {
+    PRFORMi("ringdown_dynamics_size",dynsize);
+    PRFORMi("ringdown_waveform_size",size);
+    PRFORMd("ringdown_tOmg_pk",dyn->tOmg_pk);           /* units of M */
+    PRFORMd("ringdown_tOmg_pk_Mbh",dyn->tOmg_pk*ooMbh); /* units of the final black-hole mass */
+  }
+
+  /** Merger and NQC time of each mode, in M */
+  double tmrg[KMAX], t_NQC[KMAX];
+  eob_nqc_times(dyn, tmrg, t_NQC);
+  if (VERBOSE) PRFORMd("ringdown_tmrgA22",tmrg[1]*ooMbh); 
   if (tmrg[1] < 0.0) {
     if (DEBUG) printf("ERROR: the A22 peak time is negative, dynamics is too short\n");
     return 1;
   }
 
-  /** Compute QNM */
-  double a1[KMAX], a2[KMAX], a3[KMAX], a4[KMAX];
-  double b1[KMAX], b2[KMAX], b3[KMAX], b4[KMAX];
-  double sigmar[KMAX], sigmai[KMAX];
-  QNMHybridFitCab_HM(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                     a1, a2, a3, a4, b1, b2, b3, b4,
-                     sigmar, sigmai);
+  eob_wav_ringdown_coefs(RD->coef);
 
-  /* Overwrite the modes attached at the peak */
-  QNMHybridFitCab_HM_Pompili23(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                               a1, a2, a3, a4, b1, b2, b3, b4,
-                               sigmar, sigmai);
-
-  eob_wav_ringdown_attach(dyn, hlm, a1, a2, a3, a4, b1, b2, b3, b4, sigmar, sigmai, NULL, NULL);
+  for (int k = 0; k < KMAX; k++)
+    if (hlm->kmask[k]) eob_wav_ringdown_attach(k, hlm, dynsize, tmrg[k], t_NQC[k], &RD->coef[k]);
 
   return 0;
 }
@@ -10314,40 +10529,32 @@ int eob_wav_hlmNQC_find_a1a2a3_mrg_BHNS_HM(Dynamics *dyn_mrg, Waveform_lm *hlm_m
  *   Ringdown waveform template for tidal disruption cases
  *   Based on arxiv:2001.0908 and Gonzalez et al. 2022
  * 
- *   @param[in]   x           : time
- *   @param[in]   a1,a2,a3,a4 : amplitude coefficients
- *   @param[in]   b1,b2,b3,b4 : phase coefficients
- *   @param[in]   sigmar_qnm  : not used, same arguments as eob_wav_ringdown_template
- *   @param[in]   sigmai      : imaginary part of the QNM complex frequency
- *   @param[in]   alpha2      : inverse damping time of the first overtone
- *   @param[in]   Amrg        : Amrg
- *   @param[out]  psi         : waveform
- *
+ *   @param[in]  x   : time
+ *   @param[in]  c   : coefficients of the mode, sigmar not used, alpha2 the inverse
+ *                     damping time of the first overtone, Apeak the peak amplitude
+ *   @param[out] psi : waveform
  */
-void eob_wav_ringdown_template_td(double x, double a1, double a2, double a3, double a4, double b1, double b2, double b3, double b4,
-                                  double sigmar_qnm, double sigmai, double alpha2, double Amrg, double *psi)
+void eob_wav_ringdown_template_td(double x, RingdownCoefs *c, double *psi)
 {  
-  double amp   = ( a1 * tanh(a2*x +a3) + a4 ) ;
-  double phase = -b1*log((1. + b3*exp(-b2*x) + b4*exp(-2.*b2*x))/(1.+b3+b4));
+  double amp   = ( c->a1 * tanh(c->a2*x + c->a3) + c->a4 ) ;
+  double phase = -c->b1*log((1. + c->b3*exp(-c->b2*x) + c->b4*exp(-2.*c->b2*x))/(1.+c->b3+c->b4));
   
-  double sigmar = -(alpha2)*log( (Amrg/exp(1))/amp );
+  double sigmar = -(c->alpha2)*log( (c->Apeak/exp(1))/amp );
 
   psi[0] = amp * exp(-sigmar*x); /* amplitude */
-  psi[1] = - (phase - sigmai*x); /* phase, minus sign in front by convention */
+  psi[1] = - (phase - c->sigmai*x); /* phase, minus sign in front by convention */
   
 }
 
 /**
- * Function: eob_wav_ringdown_bhns
- * -------------------------------
- *   Ringdown calculation and match to the dynamics
- *   for BHNS systems
- * 
- *   @param[in]  dyn : dynamics
- *   @param[out] hlm : waveform
- *   @return         : 0 if successful
+ * Function: eob_wav_ringdown_coefs_bhns
+ * -------------------------------------
+ *   Ringdown template coefficients of every mode for BHNS, with or without tidal
+ *   disruption, and from RD->coefs_peak22 for the modes in knqcpeak22 where valid.
+ *
+ *   @param[out] coef : coefficients per mode
  */
-int eob_wav_ringdown_bhns(Dynamics *dyn, Waveform_lm *hlm)
+void eob_wav_ringdown_coefs_bhns(RingdownCoefs *coef)
 {
   if (VERBOSE) PRSECTN("entered BHNS ringdown model");
   const double Mbh   = EOBPars->Mbhf;
@@ -10361,44 +10568,31 @@ int eob_wav_ringdown_bhns(Dynamics *dyn, Waveform_lm *hlm)
   const double aK    = EOBPars->a1+EOBPars->a2;
 
   /** Postpeak coefficients calculation */
-  double a1[KMAX], a2[KMAX], a3[KMAX], a4[KMAX];
-  double b1[KMAX], b2[KMAX], b3[KMAX], b4[KMAX];
-  double sigmar[KMAX], sigmai[KMAX];
-  double alpha2[KMAX], Apeak[KMAX];
   if (EOBPars->binary == BINARY_BHNS) {
     if (VERBOSE) PRSECTN("No tidal disruption cases");
-    QNMHybridFitCab_BHNS_HM(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                            a1, a2, a3, a4, b1, b2, b3, b4,
-                            sigmar, sigmai);
+    RD->coefs(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
   } else {
     if (VERBOSE) PRSECTN("Tidal disruption cases");
-    postpeak_coef(a1, a2, a3, a4, b1, b2, b3, b4, sigmar, sigmai,
-                  nu, chi1, chi2, X1, X2, aK, Mbh, abh, Apeak, alpha2);
+    postpeak_coef(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
   }
 
   if (q>3 && chi1>0.85) {
     if (VERBOSE) PRSECTN("Region outside of Pompili's fits validity");
   } else {
-    /* Overwrite the modes attached at the peak, effectively just for (2,1),(3,3),(4,4) */
-    QNMHybridFitCab_HM_Pompili23(nu, X1, X2, chi1, chi2, aK, Mbh, abh,
-                                 a1, a2, a3, a4, b1, b2, b3, b4,
-                                 sigmar, sigmai);
+    /* Overwrite the modes attached at the peak */
+    RD->coefs_peak22(nu, X1, X2, chi1, chi2, aK, Mbh, abh, coef);
   }
 
   if (VERBOSE) {
-    PRFORMd("a1", a1[1]);
-    PRFORMd("a2", a2[1]);
-    PRFORMd("a3", a3[1]);
-    PRFORMd("a4", a4[1]);
-    PRFORMd("b1", b1[1]);
-    PRFORMd("b2", b2[1]);
-    PRFORMd("b3", b3[1]);
-    PRFORMd("b4", b4[1]);
+    PRFORMd("a1", coef[1].a1);
+    PRFORMd("a2", coef[1].a2);
+    PRFORMd("a3", coef[1].a3);
+    PRFORMd("a4", coef[1].a4);
+    PRFORMd("b1", coef[1].b1);
+    PRFORMd("b2", coef[1].b2);
+    PRFORMd("b3", coef[1].b3);
+    PRFORMd("b4", coef[1].b4);
   }
-
-  eob_wav_ringdown_attach(dyn, hlm, a1, a2, a3, a4, b1, b2, b3, b4, sigmar, sigmai, alpha2, Apeak);
-
-  return 0;
 }
 
 /**

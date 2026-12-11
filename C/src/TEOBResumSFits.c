@@ -721,11 +721,12 @@ void eob_nqc_point(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp
  *   
  *   @param[in, out]  A_tmp   : RWZ-normalized Amplitude at the NQC point 
  *   @param[in, out]  dA_tmp  : first time derivative of the RWZ-normalized amplitude at the NQC point 
+ *   @param[in, out]  d2A_tmp : not used, no fits of d2A
  *   @param[in, out]  omg_tmp : omega at the NQC point 
  *   @param[in, out]  domg_tmp: first time derivative of the frequency at the NQC point 
  *
  */
-void eob_nqc_point_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp)
+void eob_nqc_point_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp)
 {
 
   const double nu   = EOBPars->nu;
@@ -976,19 +977,20 @@ void eob_nqc_point_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_
 }
 
 /** 
- *  Function: eob_nqc_point_HM_peak22
- *  ---------------------------------
+ *  Function: eob_nqc_point_HM_peak22_Pompili23
+ *  -------------------------------------------
  *   Fits for the NR point used to determine NQC corrections, available for 21,33,44
  *   Here the NQC point is assumed to be the peak of the 22 mode.
- *   From Pompili et. al. arXiv:2303.18039
+ *   From Pompili et. al. arXiv:2303.18039. No fits of d2A, d2A_tmp is not touched.
  *   
  *   @param[in, out]  A_tmp   : RWZ-normalized Amplitude at the NQC point 
  *   @param[in, out]  dA_tmp  : first time derivative of the RWZ-normalized amplitude at the NQC point 
+ *   @param[in, out]  d2A_tmp : second time derivative of the RWZ-normalized amplitude at the NQC point, or NULL
  *   @param[in, out]  omg_tmp : omega at the NQC point 
  *   @param[in, out]  domg_tmp: first time derivative of the frequency at the NQC point 
  *
  */
-void eob_nqc_point_HM_peak22(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp)
+void eob_nqc_point_HM_peak22_Pompili23(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp)
 {
 
   int knqcpeak22_size = EOBPars->knqcpeak22_size;  
@@ -1023,7 +1025,7 @@ void eob_nqc_point_HM_peak22(Dynamics *dyn, double *A_tmp, double *dA_tmp, doubl
     switch(k)
     {
       case(-1):
-        if (VERBOSE) printf("eob_nqc_point_HM_peak22: no modes selected in knqcpeak22\n");
+        if (VERBOSE) printf("eob_nqc_point_HM_peak22_Pompili23: no modes selected in knqcpeak22\n");
         break;
       case(0):
         /* l=2, m=1 */
@@ -1046,8 +1048,38 @@ void eob_nqc_point_HM_peak22(Dynamics *dyn, double *A_tmp, double *dA_tmp, doubl
         omg_tmp[8]  = 0.042529*chi3 - 0.415864*chisq*nu + 0.155222*chisq + 0.768712*chi*nu2 - 0.592568*chi*nu + 0.244508*chi - 13.651335*nu3 + 5.490329*nu2 + 0.574041;
         domg_tmp[8] = -0.001812*chi3 + 0.024687*chisq*nu - 0.00568*chisq  - 0.162693*chi*nu2 + 0.061205*chi*nu - 0.003623*chi - 0.536664*nu3  + 0.094797*nu2 + 0.045406*nu + 0.013038;
         break;
+      case(1):
+        /* l=2, m=2, Pompili+ 2303.18039 (C8), (C29) and domg22 */
+        A_tmp[1]    = fabs(71.979698*nu2*nu2 - 13.357614*chi*nu3 - 46.87586*nu3 + 0.619889*chisq*nu2 + 7.194264*chi*nu2 + 12.440405*nu2 + 0.430147*chi3*nu - 1.743135*chi*nu - 0.868289*nu - 0.084939*chi3 - 0.020826*chisq + 0.18694*chi + 1.467097);
+        dA_tmp[1]   = 0.;
+        omg_tmp[1]  = -(5.893523*nu2*nu2 + 3.751456*chi*nu3 - 3.349305*nu3 - 0.971409*chisq*nu2 - 1.697343*chi*nu2 + 0.285392*nu2 + 0.241948*chi3*nu + 0.518014*chisq*nu + 0.250965*chi*nu - 0.317096*nu - 0.015259*chi4 - 0.066927*chi3 - 0.087152*chisq - 0.091339*chi - 0.268541);
+        domg_tmp[1] = -(-0.237126*nu3 + 0.07799*chi*nu2 + 0.092215*nu2 - 0.008393*chisq*nu - 0.028772*chi*nu - 0.03104*nu + 0.000614*chi3 + 0.001948*chisq + 0.001705*chi - 0.005484);
+        break;
+      case(3):
+        /* l=3, m=2 */
+        A_tmp[3]    = fabs(8.917771*nu3 - 2.194506*nu2 + 0.307803*chi*nu - 0.387911*nu + 0.022598*chisq - 0.020771*chi + 0.155446);
+        dA_tmp[3]   = 1.693423*nu3 - 0.14087*chi*nu2 - 0.510999*nu2 - 0.011027*chisq*nu + 0.063211*chi*nu + 0.020607*nu - 0.000806*chi3 + 0.002999*chisq - 0.006783*chi + 0.003674;
+        omg_tmp[3]  = -(-2.346024*nu3 - 2.758635*chi*nu2 + 1.57986*nu2 + 0.811353*chi*nu - 0.317756*nu - 0.045647*chisq - 0.112477*chi - 0.331141);
+        domg_tmp[3] = -(-2.494788*nu3 + 0.09192*chi*nu2 + 0.995116*nu2 - 0.036711*chisq*nu - 0.030713*chi*nu - 0.10163*nu + 0.005532*chisq + 0.005927*chi - 0.010763);
+        break;
+      case(7):
+        /* l=4, m=3 */
+        A_tmp[7]    = fabs((-0.020081 + 0.436576*nu - 1.738079*nu2)*chi_33 + delta*(0.07442 - 0.273364*nu + 0.809615*nu2 + 0.021932*SQ(chi_33) - 0.071554*nu*SQ(chi_33)));
+        dA_tmp[7]   = delta*(-0.001067 + 0.012043*nu) + delta*(-0.004295 + 0.022249*nu)*chi_33 + delta*(0.001773 - 0.012159*nu)*SQ(chi_33) + 0.00082*fabs(delta*(3.880171 - 20.015436*nu) + chi_33);
+        omg_tmp[7]  = -(-55.534105*nu3 - 0.905919*chi*nu2 + 23.913277*nu2 + 0.226903*chisq*nu + 0.291092*chi*nu - 3.487986*nu - 0.037919*chi3 - 0.087288*chisq - 0.1198*chi - 0.34306);
+        domg_tmp[7] = -(-5.160613*nu3 + 0.13296*chi*nu2 + 2.180781*nu2 - 0.009876*chisq*nu - 0.060884*chi*nu - 0.292607*nu + 0.000537*chi3 + 0.003279*chisq + 0.008513*chi - 0.005308);
+        break;
+      case(13):
+        /* l=5, m=5, at 10 M before the (2,2) peak */
+        A_tmp[13]    = fabs(delta*(0.125468 - 0.462142*nu + 1.093812*nu2) + chi_33*(0.062757 - 0.762776*nu + 3.965852*nu2 - 7.402839*nu3));
+        dA_tmp[13]   = delta*(0.002563 - 0.010891*nu) + delta*(-0.001015 + 0.002705*nu)*chi_33 + delta*(-0.00155 + 0.008568*nu)*SQ(chi_33) + 0.000284*fabs(delta*(0.165336 + 32.459725*nu) + chi_33);
+        omg_tmp[13]  = -(13.81386*nu3 - 3.04576*chi*nu2 - 6.61611*nu2 + 0.802759*chisq*nu + 1.43471*chi*nu + 0.472474*nu - 0.091629*chi3 - 0.246646*chisq - 0.329591*chi - 0.589341);
+        domg_tmp[13] = -(0.043963*nu3 + 0.164011*chi*nu2 + 0.048045*nu2 - 0.01547*chisq*nu - 0.056516*chi*nu - 0.045197*nu + 0.001509*chi3 + 0.002802*chisq + 0.002072*chi - 0.008688);
+        break;
       default:
-        errorexit("A,dA,omg,domg fits only implemented for (2,1), (3,3) and (4,4) at the moment.");
+        /* eob_set_params lets only modes with fits into knqcpeak22, so this is never reached */
+        if (VERBOSE) printf("eob_nqc_point_HM_peak22_Pompili23: no fits for mode %d at the (2,2) peak\n", k);
+        continue;
     }
     /* Normalize A and dA */
     int l       = LINDEX[k];
@@ -1057,104 +1089,153 @@ void eob_nqc_point_HM_peak22(Dynamics *dyn, double *A_tmp, double *dA_tmp, doubl
   }
 }
 
-/** 
- *  Function: eob_nqc_point_postpeak
- *  --------------------------------
- *   This function computes the NQC functioning points by evaluating 
- *   the post-peak template and its derivatives.
- *   
- *   @param[in]  tau     : Evaluation time (in units of Mbh)
- *   @param[in]  Mbh     : Mass of the final BH
- *   @param[in]  c1A, c2A,c3A,c4A,c1phi.c2phi,c3phi,c4phi : postpeak template parameters
- *   @param[in]  alpha1,omega1 : QNM frequency and inverse damping time 
- *   @param[in, out] A_tmp   : RWZ-normalized Amplitude at the NQC point 
- *   @param[in, out] dA_tmp  : first time derivative of the RWZ-normalized amplitude at the NQC point 
- *   @param[in, out] omg_tmp : omega at the NQC point 
- *   @param[in, out] domg_tmp: first time derivative of the frequency at the NQC point 
- *
- */
-void eob_nqc_point_postpeak(double tau, double Mbh, double c1A, double c2A, double c3A, double c4A, 
-			    double c1phi, double c2phi, double c3phi, double c4phi,
-			    double alpha1, double omega1,
-			    double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp)
-{
-  
-  double Mbh2, x, x2, dA_tmp1, dA_tmp2, omg_tmp1, omg_tmp2, domg_tmp_n1,domg_tmp_n2,domg_tmp_d1,domg_tmp_d2;
-  
-  /* The time variable in the post-peak template is given in units of Mbh */
-  Mbh2 = SQ(Mbh);
-  
-  *A_tmp = exp(-alpha1*tau)*(c1A*tanh(c2A*tau + c3A) + c4A);
-  
-  double fact = cosh(c3A+ c2A*tau);
-  dA_tmp1     = c1A*c2A*exp(-alpha1*tau)/(fact*fact);
-  dA_tmp2     = -alpha1*exp(-alpha1*tau)*(c4A + c1A*tanh(c3A+ c2A*tau));
-  *dA_tmp     = (dA_tmp1 + dA_tmp2)/Mbh;
-  
-  x        = exp(-c2phi*tau);
-  x2       = x*x;
-  omg_tmp1 = c1phi*(-2.*c2phi*c4phi*exp(-2.*c2phi*tau) - c2phi*c3phi*x);
-  omg_tmp2 = 1 + c4phi*exp(-2.*c2phi*tau) + c3phi*x;
-  *omg_tmp = (omg_tmp1/omg_tmp2)/Mbh + omega1/Mbh;
-	  
-  domg_tmp_n1 = c1phi*SQ(-2.*c2phi*c4phi*x2 - c2phi*c3phi*x);
-  domg_tmp_d1 = SQ(1 + c4phi*x2 + c3phi*x);
-  domg_tmp_n2 = c1phi*(4.*SQ(c2phi)*c4phi*x2 + SQ(c2phi)*c3phi*x);
-  domg_tmp_d2 = 1 + c4phi*x2 + c3phi*x;
-  *domg_tmp   = -(domg_tmp_n1/domg_tmp_d1 - domg_tmp_n2/domg_tmp_d2)/Mbh2;
-}
-/** @} */ // end of nqcpoint
 
 /** 
- *  Function: eob_nqc_point_postpeak_d2
- *  -----------------------------------
- *   This function computes the NQC functioning points by evaluating 
- *   the post-peak template and its dervatives.
+ *  Function: eob_nqc_point_HM_peak22_Albanesi26
+ *  --------------------------------------------
+ *   Fits for the NR point used to determine NQC corrections, available for 21, 22, 32, 33, 44.
+ *   Here the NQC point is assumed to be the peak of the 22 mode, i.e. tOmgpk - 3M
+ *   From Albanesi et al. (in prep), 
+ *   The (3,2) values are those of the **spherical** mode.
  *   
- *   @param[in]  Mbh     : Mass of the final BH
- *   @param[in]  c1A, c2A,c3A,c4A,c1phi.c2phi,c3phi,c4phi : postpeak template parameters
- *   @param[in]  alpha1,omega1 : QNM frequency and inverse damping time 
- *   @param[in, out] A_tmp   : RWZ-normalized Amplitude at the NQC point 
- *   @param[in, out] dA_tmp  : first time derivative of the RWZ-normalized amplitude at the NQC point 
- *   @param[in, out] omg_tmp : omega at the NQC point 
- *   @param[in, out] domg_tmp: first time derivative of the frequency at the NQC point 
+ *   @param[in, out]  A_tmp   : RWZ-normalized Amplitude at the NQC point 
+ *   @param[in, out]  dA_tmp  : first time derivative of the RWZ-normalized amplitude at the NQC point 
+ *   @param[in, out]  d2A_tmp : second time derivative of the RWZ-normalized amplitude at the NQC point, or NULL
+ *   @param[in, out]  omg_tmp : omega at the NQC point 
+ *   @param[in, out]  domg_tmp: first time derivative of the frequency at the NQC point 
  *
  */
-void eob_nqc_point_postpeak_d2(double Mbh, double c1A, double c2A, double c3A, double c4A, 
-			    double c1phi, double c2phi, double c3phi, double c4phi,
-			    double alpha1, double omega1,
-			    double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp, double *d2omg_tmp)
+void eob_nqc_point_HM_peak22_Albanesi26(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp)
 {
-  
-  double tau, Mbh2, x, x2, dA_tmp1, dA_tmp2, omg_tmp1, omg_tmp2, domg_tmp_n1,domg_tmp_n2,domg_tmp_d1,domg_tmp_d2;
-  
-  /* the time variable in the post-peak template is given in units of Mbh*/
-  tau  = 2./Mbh;
-  Mbh2 = SQ(Mbh);
-  double expt = exp(-alpha1*tau);
-  double tanht = tanh(c2A*tau + c3A);
-  
-  *A_tmp = expt*(c1A*tanht + c4A);
-  
-  double fact = cosh(c3A+ c2A*tau);
-  dA_tmp1     = c1A*c2A*expt/(fact*fact);
-  dA_tmp2     = -alpha1*expt*(c4A + c1A*tanh(c3A+ c2A*tau));
-  *dA_tmp     = (dA_tmp1 + dA_tmp2)/Mbh;
-  *d2A_tmp    = (alpha1*alpha1*(expt*(c1A*tanht + c4A)) - 2.0*expt*c1A*c2A*(alpha1 + c2A*tanht)/(fact*fact))/Mbh2;
-  
-  x        = exp(-c2phi*tau);
-  x2       = x*x;
-  omg_tmp1 = c1phi*(-2.*c2phi*c4phi*exp(-2.*c2phi*tau) - c2phi*c3phi*x);
-  omg_tmp2 = 1 + c4phi*exp(-2.*c2phi*tau) + c3phi*x;
-  *omg_tmp = (omg_tmp1/omg_tmp2)/Mbh + omega1/Mbh;
-	  
-  domg_tmp_n1 = c1phi*SQ(-2.*c2phi*c4phi*x2 - c2phi*c3phi*x);
-  domg_tmp_d1 = SQ(1 + c4phi*x2 + c3phi*x);
-  domg_tmp_n2 = c1phi*(4.*SQ(c2phi)*c4phi*x2 + SQ(c2phi)*c3phi*x);
-  domg_tmp_d2 = 1 + c4phi*x2 + c3phi*x;
-  *domg_tmp   = -(domg_tmp_n1/domg_tmp_d1 - domg_tmp_n2/domg_tmp_d2)/Mbh2;
-  *d2omg_tmp  = -c1phi*c2phi*c2phi*c2phi*x*(1.0 - c4phi*x2)*(8.0*c4phi*x*(1.0 + c4phi*x2) + c3phi*(1.0 + x2*(10.0*c4phi - c3phi*c3phi + c4phi*c4phi*x2)))/domg_tmp_d1/domg_tmp_d2/Mbh2/Mbh;
+  int knqcpeak22_size = EOBPars->knqcpeak22_size;  
+  int *knqcpeak22     = EOBPars->knqcpeak22;
+
+  const double nu   = EOBPars->nu;
+  const double X1   = EOBPars->X1;
+  const double X2   = EOBPars->X2;
+  const double chi1 = EOBPars->chi1;
+  const double chi2 = EOBPars->chi2;
+
+  const double delta      = X1 - X2;
+  const double chi_S      = 0.5*(chi1 + chi2);
+  const double chi_A      = 0.5*(chi1 - chi2);
+  const double S_hat      = 0.5*(X1*chi1 + X2*chi2 + delta*(X1*chi1 - X2*chi2));
+  // FIXME: we should remove clamping, see also the (2,1) c2f in QNMHybridFitCab_HM_Albanesi26
+  /* The (2,1) amplitude fits extrapolate to a zero-crossing amplitude at small nu and high
+     positive spins: cap their spin arguments at the upper edge of the training data,
+     chi ~ 0.70 at nu -> 0 to ~0.97 at nu = 0.25. Not applied to the frequency fits. */
+  const double chi21_max  = 0.70 + 1.08*nu;
+  const double chi21A     = MIN(chi_S/(1. - 1.3*nu)*delta + chi_A, chi21_max);
+  const double chi21D     = MIN(chi_S/(1. - 2.*nu)*delta + chi_A, chi21_max);
+  const double chiSdeltaA = chi_S*delta + chi_A;
+  const double chi44A     = (1. - 5.*nu)*chi_S + chi_A*delta;
+
+  const double nu2         = nu*nu;
+  const double nu3         = nu2*nu;
+  const double nu4         = nu3*nu;
+  const double S_hat2      = S_hat*S_hat;
+  const double S_hat3      = S_hat2*S_hat;
+  const double delta2      = delta*delta;
+  const double delta3      = delta2*delta;
+  const double chi21A2     = chi21A*chi21A;
+  const double chi21A3     = chi21A2*chi21A;
+  const double chi21D2     = chi21D*chi21D;
+  const double chi21D3     = chi21D2*chi21D;
+  const double chiSdeltaA2 = chiSdeltaA*chiSdeltaA;
+  const double chiSdeltaA3 = chiSdeltaA2*chiSdeltaA;
+  const double chi44A2     = chi44A*chi44A;
+  const double chi44A3     = chi44A2*chi44A;
+
+  double d2A;
+
+  for(int j=0; j<knqcpeak22_size; j++){
+    int k = knqcpeak22[j];
+    switch(k)
+    {
+      case(-1):
+        if (VERBOSE) printf("eob_nqc_point_HM_peak22_Albanesi26: no modes selected in knqcpeak22\n");
+        continue;
+      case(0):
+        /* l=2, m=1 */
+        A_tmp[0]    = fabs(0.081128298000464533*chi21A*nu + 0.23984637122682828*chi21A*nu2 - 0.27553996661393759*chi21A - 0.037700379182367197*chi21A2*delta - 0.0071735075284890632*chi21A3 + 1.5708076778014048*delta*nu + 0.93230757417702037*delta*nu2 + 0.42903100223245733*delta3);
+        dA_tmp[0]   = fabs(-0.16967503840526166*chi21D*delta*nu + 0.04340135911332136*chi21D*delta + 19.283957778456731*chi21D*delta2 + 77.457034649661239*chi21D*nu - 0.44568471268066612*chi21D*nu2 - 19.344706262559857*chi21D + 0.00442901338318572*chi21D2*delta + 0.020358277670487496*chi21D2*nu - 0.0047493795425741182*chi21D2 + 0.00099587589202126373*chi21D3 + 71.534658070937397*delta*nu + 0.01377488873920216*delta*nu2 - 17.874643503161931*delta - 0.034623024851258746*delta2*nu + 0.015359504734108667*delta2 + 17.872779417074192*delta3);
+        d2A         = -0.073265241889743593*chi21D*delta*nu + 0.020964614699615733*chi21D*delta - 0.030546540892551339*chi21D*delta2 - 0.15648622324295253*chi21D*nu2 
+                      + 0.0097057010867495058*chi21D + 0.0017602628227877796*chi21D2*delta + 0.010246683221829542*chi21D2*nu - 0.0028432558467324704*chi21D2 + 0.00019392983054155626*chi21D3 - 0.025452403110106769*delta*nu + 0.097212047734859003*delta*nu2 + 0.048463953086461779*delta2*nu - 0.0152810501078002*delta2 + 0.015623561253571056*delta3;
+        omg_tmp[0]  = 0.043792686086293435*S_hat + 0.02025219227533041*S_hat2 + 0.013864471317020744*S_hat3 + 0.21040266265795965*nu + 0.259025114944825*nu3 + 0.17617957823285796;
+        domg_tmp[0] = -0.057017629446392652*S_hat*nu2 - 0.00138862815781973*S_hat + 0.011926056324800004*S_hat2*nu - 0.0032771103898542376*S_hat2 - 0.0029356439464366967*S_hat3 + 0.018913230191456024*nu - 0.05215227317361637*nu3 + 0.0071061830152204901;
+        break;
+      case(1):
+        /* l=2, m=2 */
+        A_tmp[1]    = -1.6158074541058702*S_hat*nu + 7.3252129390708483*S_hat*nu2 - 14.626726986985531*S_hat*nu3 + 0.17345640827788447*S_hat - 1.2478379258145145*S_hat2*nu + 5.1506523308442*S_hat2*nu2 + 0.062404230237208903*S_hat2 + 0.49481566341773731*S_hat3*nu - 0.060285577968039301*S_hat3 - 0.40599062106162731*nu + 8.3303934354585429*nu2 - 30.918532392246576*nu3 + 48.667217100739677*nu4 + 1.4485980056569971;
+        dA_tmp[1]   = 0.0;
+        d2A         = 0.0015517295581809489*S_hat*nu + 0.037947534331890076*S_hat*nu2 + 0.0015518512103824727*S_hat - 0.0009582166456053189*S_hat2*nu + 0.0012967676628459371*S_hat2 + 0.00052485477007593938*S_hat3 - 0.0082001169788324096*nu + 0.019694728482761891*nu2 - 0.048290750208935168*nu3 - 0.0024722623339722958;
+        omg_tmp[1]  = 1.5447544955036814*S_hat*nu2 - 2.5769187798551303*S_hat*nu3 + 0.093160838918617483*S_hat + 0.020545396076310101*S_hat2*nu + 0.65053360157506257*S_hat2*nu2 + 0.067644067782941408*S_hat2 + 0.13405292868705146*S_hat3*nu + 0.043130126590309847*S_hat3 + 0.22897143564658892*nu + 0.63640004348594237*nu2 - 1.8862914171186116*nu3 + 4.6620996506961108*nu4 + 0.27272879818502704;
+        domg_tmp[1] = 0.022581726970427721*S_hat*nu - 0.062563971240064173*S_hat*nu2 - 0.00078216851212488034*S_hat + 0.0038158864440758491*S_hat2*nu - 0.0013367141113883139*S_hat2 - 0.0015791838450789628*S_hat3 + 0.020361115836215606*nu - 0.020924823225667907*nu2 + 0.099490167971487645*nu3 + 0.0058757591754340296;
+        break;
+      case(3):
+        /* l=3, m=2, spherical mode */
+        A_tmp[3]    = -0.60626618508990071*S_hat*nu + 9.3304571583131839*S_hat*nu2 - 19.469537283546597*S_hat*nu3 - 0.01985503816930418*S_hat + 0.38095595697236967*S_hat2*nu - 0.15946032157421991*S_hat2*nu2 - 0.0060996110729070185*S_hat2 - 0.080419873899617772*S_hat3*nu + 0.034294002873984*S_hat3 - 0.93994117225050522*nu + 7.0258523395979191*nu2 - 44.554437393223616*nu3 + 100.43146020268044*nu4 + 0.16222495546756852;
+        dA_tmp[3]   = -0.055409179959819511*S_hat*nu + 1.233530062785734*S_hat*nu2 - 3.6018139683788677*S_hat*nu3 - 0.0073311828910838303*S_hat + 0.0433929482200947*S_hat2*nu - 0.15781644280392698*S_hat2*nu2 - 0.043484522873088204*S_hat3*nu + 0.0038082569834578185*S_hat3 - 0.043446973015891073*nu + 0.34453623533430422*nu2 - 2.681212786544894*nu3 + 7.570887009991635*nu4 + 0.0050741196269973188;
+        d2A         = -0.0087086191973626288*S_hat*nu + 0.17567350168724297*S_hat*nu2 - 0.55861498809780707*S_hat*nu3 - 0.00071443914465534779*S_hat + 0.011261557565820564*S_hat2*nu - 0.04437122324119392*S_hat2*nu2 - 0.0065490724179970115*S_hat3*nu + 0.00082391103956466728*S_hat3 - 0.0029710387085244232*nu - 0.027603250879980699*nu2 + 0.1877204157115516*nu3 - 0.088480795947656038*nu4 + 0.00015057780185964928;
+        omg_tmp[3]  = -0.71096531989738843*S_hat*nu + 4.1168313573374586*S_hat*nu2 + 1.0168167618772641*S_hat*nu3 + 0.068098620622313963*S_hat + 0.26491105213320609*S_hat2*nu + 1.3527088740862196*S_hat2*nu2 + 0.038496305303353143*S_hat3*nu + 0.090293032930638006*S_hat3 - 0.71255365677789828*nu + 21.928532996266327*nu2 - 149.07156340485452*nu3 + 297.82492631409286*nu4 + 0.3266310144397761;
+        domg_tmp[3] = -0.026244311255505071*S_hat*nu + 0.033901694533106215*S_hat*nu2 - 0.0018111547095922497*S_hat + 0.10555851575937732*S_hat2*nu - 0.015313315480674534*S_hat2 - 0.0025552256156627837*S_hat3 + 0.077896228744380847*nu - 0.84786934360590671*nu2 + 2.1937670547666461*nu3 + 0.012121857975000984;
+        break;
+      case(4):
+        /* l=3, m=3 */
+        A_tmp[4]    = fabs(0.10019142949074661*chiSdeltaA*delta2 - 0.077360744443806861*chiSdeltaA*nu + 1.0716320099956012*chiSdeltaA*nu2 + 0.024674704568193397*chiSdeltaA2*delta + 0.12642912240972282*delta*nu + 1.9774856523097617*delta*nu2 + 0.53282129572856607*delta + 0.027104806089668997*delta3);
+        dA_tmp[4]   = fabs(-0.0022570918391428417*chiSdeltaA*delta2 + 0.00094830404182457795*chiSdeltaA*nu - 0.011606183243664999*chiSdeltaA*nu2 + 0.0015361243281552988*chiSdeltaA - 0.00078103693363285216*chiSdeltaA2*delta + 0.0018854883442828217*delta*nu + 0.065115416106430651*delta*nu2 + 0.0060660776888599773*delta - 0.0014758756882713578*delta3);
+        d2A         = 0.070713429985701862*chiSdeltaA*delta*nu - 0.01981719250322472*chiSdeltaA*delta + 0.025996521349099241*chiSdeltaA*delta2 - 0.0078311370101940714*chiSdeltaA*nu + 0.11676127101988835*chiSdeltaA*nu2 - 0.0053280266916916124*chiSdeltaA + 0.00041968649827892767*chiSdeltaA2*delta - 0.00059267446027737325*chiSdeltaA2*nu - 0.00028518427744671064*chiSdeltaA3 - 0.0068494983201033005*delta*nu + 0.0948570443800313*delta*nu2 - 0.0048125554677834149*delta + 0.055509230947772242*delta2*nu - 0.018619374971863618*delta2 + 0.022585437812640732*delta3;
+        omg_tmp[4]  = 0.28100780699747974*S_hat*nu + 0.31826173383759454*S_hat*nu2 + 0.13268234886987718*S_hat + 0.21786410666064165*S_hat2*nu + 0.091067291312612972*S_hat2 + 0.087004892366645242*S_hat3 + 0.28772666813959208*nu + 1.8591707896518077*nu2 - 3.3404988953993495*nu3 + 0.4194447814274806;
+        domg_tmp[4] = 0.043978292647914911*S_hat*nu - 0.15484515733246582*S_hat*nu2 - 0.0013934457765148922*S_hat - 0.0039874465281564278*S_hat2*nu - 0.0017526861503588443*S_hat2 - 0.0036568382230664611*S_hat3 + 0.02466592499460879*nu + 0.10005805979542916*nu2 - 0.24774955794793116*nu3 + 0.0097092410725968699;
+        break;
+      case(8):
+        /* l=4, m=4 */
+        A_tmp[8]    = -0.24974034365373982*chi44A*nu + 0.39632513182015078*chi44A*nu2 + 0.062207688296925037*chi44A - 0.10565886074431992*chi44A2*nu + 0.032379519365112491*chi44A2 - 0.6283656019806626*nu - 1.6597122597445315*nu2 + 5.2457492288217518*nu3 + 0.26261556955152909;
+        dA_tmp[8]   = -0.0005431996413584728*chi44A*nu + 0.024192456914319323*chi44A*nu2 - 0.00018226364744450133*chi44A + 0.012154012241047434*chi44A2*nu - 0.0016318370356949799*chi44A2 - 0.0006235958201447349*chi44A3 + 0.011312478946891783*nu - 0.32346197683459238*nu2 + 0.92761308525414132*nu3 + 0.0039915294356153465;
+        d2A         = -0.00062527748817422818*S_hat*nu + 0.0023024434237113611*S_hat*nu2 + 0.00038474016152807667*S_hat - 0.0007509743633003108*S_hat2*nu + 0.00028441137583087758*S_hat2 + 0.0014199485658448134*nu - 0.027074591972534753*nu2 + 0.09262898321220818*nu3 - 0.00036771280130648424;
+        omg_tmp[8]  = 0.34317095800988706*S_hat*nu + 0.69959114500319886*S_hat*nu2 + 0.18305788816137517*S_hat + 0.45695248682538908*S_hat2*nu + 0.10607106671813557*S_hat2 + 0.11524618725425383*S_hat3 + 0.37584166630973975*nu + 2.8339027900714338*nu2 - 8.3332115540797727*nu3 + 0.56184451318977002;
+        domg_tmp[8] = 0.041379045859718931*S_hat*nu - 0.11085384238315861*S_hat*nu2 - 0.0011317527683337688*S_hat + 0.015645184166220641*S_hat2*nu - 0.0047830627836451959*S_hat2 - 0.0041689450847381179*S_hat3 + 0.032391546712199792*nu + 0.19217058417649502*nu2 - 0.73481664369053545*nu3 + 0.013322663723426564;
+        break;
+      case(7): {
+        /* l=4, m=3, spherical. PLACEHOLDER: the Pompili+ 2303.18039 fits, no d2A */
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        A_tmp[7]    = fabs((-0.020081 + 0.436576*nu - 1.738079*nu2)*chiSdeltaA + delta*(0.07442 - 0.273364*nu + 0.809615*nu2 + 0.021932*SQ(chiSdeltaA) - 0.071554*nu*SQ(chiSdeltaA)));
+        dA_tmp[7]   = delta*(-0.001067 + 0.012043*nu) + delta*(-0.004295 + 0.022249*nu)*chiSdeltaA + delta*(0.001773 - 0.012159*nu)*SQ(chiSdeltaA) + 0.00082*fabs(delta*(3.880171 - 20.015436*nu) + chiSdeltaA);
+        d2A         = 0.;
+        omg_tmp[7]  = -(-55.534105*nu3 - 0.905919*chi*nu2 + 23.913277*nu2 + 0.226903*chisq*nu + 0.291092*chi*nu - 3.487986*nu - 0.037919*chi3 - 0.087288*chisq - 0.1198*chi - 0.34306);
+        domg_tmp[7] = -(-5.160613*nu3 + 0.13296*chi*nu2 + 2.180781*nu2 - 0.009876*chisq*nu - 0.060884*chi*nu - 0.292607*nu + 0.000537*chi3 + 0.003279*chisq + 0.008513*chi - 0.005308);
+        break;
+      }
+      case(13): {
+        /* l=5, m=5, 10 M before the (2,2) peak. PLACEHOLDER: the Pompili+ 2303.18039 fits, no d2A */
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        A_tmp[13]    = fabs(delta*(0.125468 - 0.462142*nu + 1.093812*nu2) + chiSdeltaA*(0.062757 - 0.762776*nu + 3.965852*nu2 - 7.402839*nu3));
+        dA_tmp[13]   = delta*(0.002563 - 0.010891*nu) + delta*(-0.001015 + 0.002705*nu)*chiSdeltaA + delta*(-0.00155 + 0.008568*nu)*SQ(chiSdeltaA) + 0.000284*fabs(delta*(0.165336 + 32.459725*nu) + chiSdeltaA);
+        d2A          = 0.;
+        omg_tmp[13]  = -(13.81386*nu3 - 3.04576*chi*nu2 - 6.61611*nu2 + 0.802759*chisq*nu + 1.43471*chi*nu + 0.472474*nu - 0.091629*chi3 - 0.246646*chisq - 0.329591*chi - 0.589341);
+        domg_tmp[13] = -(0.043963*nu3 + 0.164011*chi*nu2 + 0.048045*nu2 - 0.01547*chisq*nu - 0.056516*chi*nu - 0.045197*nu + 0.001509*chi3 + 0.002802*chisq + 0.002072*chi - 0.008688);
+        break;
+      }
+      default:
+        if (VERBOSE) printf("eob_nqc_point_HM_peak22_Albanesi26: no fits for mode %d at the (2,2) peak\n", k);
+        continue;
+    }
+    /* Normalize A and its derivatives */
+    int l       = LINDEX[k];
+    double fact = sqrt((l+2)*(l+1)*l*(l-1));
+    A_tmp[k]    = A_tmp[k]/fact;
+    dA_tmp[k]   = dA_tmp[k]/fact;
+    if (d2A_tmp != NULL) d2A_tmp[k] = d2A/fact;
+  }
 }
+
+
+/** @} */ // end of nqcpoint
+
 /** @} */ // end of nqcpoint
 
 /** 
@@ -2502,7 +2583,7 @@ double PrecessingRemnantSpin(Dynamics *dyn)
  *   @param[in] aK                              : a1 + a2
  *   @param[in] Mbh                             : final mass of the remnant BH
  *   @param[in] abh                             : final spin of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[out] sigmar,sigmai                   : real and imaginary QNM frequency
  *
  */
@@ -2609,16 +2690,10 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
       if (VERBOSE) printf("Overwriting A_mrg with user-specified values\n");
       overwrite_mode_array(Amrg, EOBPars->Alm_mrg, EOBPars->Alm_mrg_k, EOBPars->Alm_mrg_size);
     }
-    if (EOBPars->omglm_mrg_size > 0) {
-      errorexit("Overwriting omglm_mrg is not supported with QNMHybridFitCab.");
-    }
 
     /* Apply user-input deviations from merger amplitude */
     if (EOBPars->delta_Alm_mrg_size > 0)
       apply_mode_deviations(Amrg, EOBPars->delta_Alm_mrg, EOBPars->delta_Alm_mrg_k, EOBPars->delta_Alm_mrg_size);
-    /* Throw error if deviations from merger or QNM frequencies are in input */
-    if (EOBPars->delta_omglm_mrg_size + EOBPars->delta_alphalm0_size + EOBPars->delta_omglm0_size > 0)
-      errorexit("Merger frequency and QNM frequency, damping time deviations incompatible with QNMHybridFitCab if usespins == 0.\n");
     
   } else {
 
@@ -2683,9 +2758,6 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
     double omgmx_eq     =  omgmx_eq_c/omgmx_eq_d;
     double omgmx        =  (0.481958619443355 * nu2 + 0.223976694441952 * nu + 0.273813064427363) * omgmx_eq;
 
-    /* Throw error if merger frequency deviation given in input */
-    if (EOBPars->delta_omglm_mrg_size > 0)
-      errorexit("Merger frequency deviation incompatible with QNMHybridFitCab.\n");
     
     /* the peak of the h22 metric (strain) waveform.*/
     /* Special scaling and independent variables used for the fit. AN& GR 2017*/	
@@ -2703,9 +2775,6 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
     if (EOBPars->Alm_mrg_size > 0) {
       if (VERBOSE) printf("Overwriting A_mrg with user-specified values\n");
       overwrite_mode_array(Amrg, EOBPars->Alm_mrg, EOBPars->Alm_mrg_k, EOBPars->Alm_mrg_size);
-    }
-    if (EOBPars->omglm_mrg_size > 0) {
-      errorexit("Overwriting omega_mrg is not supported with QNMHybridFitCab.");
     }
 
     /* Apply merger amplitude deviation */
@@ -2752,14 +2821,11 @@ void QNMHybridFitCab(double nu, double X1, double X2, double chi1, double chi2, 
  *   @param[in] aK                               : a1 + a2
  *   @param[in] Mbh                              : final mass of the remnant BH
  *   @param[in] abh                              : final spin of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[out] sigmar,sigmai                   : real and imaginary part of QNM frequency
  *
  */
-void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, 
-			double Mbh, double abh,  
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-			double *sigmar, double *sigmai)
+void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
   const double a12   = X1*chi1 - X2*chi2;
   const double X12   = X1 - X2;
@@ -2799,9 +2865,9 @@ void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi
   
   for (int k=0; k<KMAX; k++) {
     modeon[k] = 0; /* off */
-    sigmar[k] = sigmai[k] = 0.;
-    ca1[k] = ca2[k] = ca3[k] = ca4[k] = 0.;
-    cb1[k] = cb2[k] = cb3[k] = cb4[k] = 0.;
+    c[k].sigmar = c[k].sigmai = 0.;
+    c[k].a1 = c[k].a2 = c[k].a3 = c[k].a4 = 0.;
+    c[k].b1 = c[k].b2 = c[k].b3 = c[k].b4 = 0.;
   }
   
   /* Defining the test-particle data used in the fits of the peak. */
@@ -3597,8 +3663,8 @@ void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi
   
   for (int k=0; k<KMAX; k++) {
     if (modeon[k]) {
-      sigmar[k] = alpha1[k];
-      sigmai[k] = omega1[k];
+      c[k].sigmar = alpha1[k];
+      c[k].sigmai = omega1[k];
       Domg[k] 	= omega1[k] - Mbh*omgmrg[k];
     }
   }
@@ -3614,17 +3680,24 @@ void QNMHybridFitCab_HM(double nu, double X1, double X2, double chi1, double chi
     if (modeon[k]) {
       c2A[k] = 0.5*alpha21[k];
       double cosh_c3A= cosh(c3A[k]);  
-      ca1[k] = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
-      ca2[k] = c2A[k];
-      ca3[k] = c3A[k];
-      ca4[k] = Amrg[k] - ca1[k]*tanh(c3A[k]);
-      cb2[k] = alpha21[k];
-      cb3[k] = c3phi[k];
-      cb4[k] = c4phi[k];
-      cb1[k] = Domg[k]*(1+c3phi[k]+c4phi[k])/(cb2[k]*(c3phi[k] + 2*c4phi[k]));
+      c[k].a1 = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
+      c[k].a2 = c2A[k];
+      c[k].a3 = c3A[k];
+      c[k].a4 = Amrg[k] - c[k].a1*tanh(c3A[k]);
+      c[k].b2 = alpha21[k];
+      c[k].b3 = c3phi[k];
+      c[k].b4 = c4phi[k];
+      c[k].b1 = Domg[k]*(1+c3phi[k]+c4phi[k])/(c[k].b2*(c3phi[k] + 2*c4phi[k]));
     }
   }
   
+  /* template time in M: rates in units of 1/M */
+  for (int k=0; k<KMAX; k++) {
+    c[k].a2    /= Mbh;
+    c[k].b2    /= Mbh;
+    c[k].sigmar /= Mbh;
+    c[k].sigmai /= Mbh;
+  }
 }
 
 /**
@@ -3648,12 +3721,82 @@ void apply_mode_deviations(double *x_mrg, double *delta_x, int *klm, int Nk)
   }
 }
 
+/**
+ * Function: QNMHybridFitCab_Pompili23_constrained
+ * -----------------------------------------------
+ *   Constrained coefficients of the Pompili+ 2303.18039 ringdown template, from the amplitude,
+ *   its time derivative and the frequency at the start of the template, given the fitted ones.
+ *
+ *   @param[in]  A, dA, omg     : amplitude, its time derivative and frequency at the start
+ *   @param[in]  sigmar, sigmai : QNM frequency, real and imaginary part
+ *   @param[in]  c1f, c2f       : fitted amplitude coefficients
+ *   @param[in]  d1f, d2f       : fitted phase coefficients
+ *   @param[out] ca1, ca4       : constrained amplitude coefficients
+ *   @param[out] cb1            : constrained phase coefficient
+ */
+void QNMHybridFitCab_Pompili23_constrained(double A, double dA, double omg, double sigmar, double sigmai,
+                                           double c1f, double c2f, double d1f, double d2f,
+                                           double *ca1, double *ca4, double *cb1)
+{
+  *ca1 = (dA  + sigmar*A)*cosh(c2f)*cosh(c2f)/c1f;
+  *ca4 =  A   - (dA + sigmar*A)*cosh(c2f)*sinh(c2f)/c1f;
+  *cb1 = -((omg - sigmai)*(1+d2f)/(d1f*d2f));
+}
+
+/**
+ * Function: eob_wav_ringdown_mixing_mu
+ * ------------------------------------
+ *   Spheroidal-spherical mixing coefficient mu*(m,l,l') of the n = 0 QNM, Berti & Klein
+ *   1408.1860 fits, with separate rows for m and -m. Negative af takes the -m row at |af|.
+ *   Only the combinations of the (3,2), (4,3) mixing, 0 for the others.
+ *
+ *   @param[in] m, l, lp : mode indices
+ *   @param[in] af       : remnant spin
+ *
+ *   @return the complex conjugate of mu(m,l,l')
+ */
+double complex eob_wav_ringdown_mixing_mu(int m, int l, int lp, double af)
+{
+  /* columns m, l, l', then p1r p2r p3r p4r p1i p2i p3i p4i, mu = delta(l,l') + p1 spin^p2 + p3 spin^p4 for each part */
+  static const double fits[][11] = {
+    { 2, 2, 2, -7.39789e-03, 2.88933e+00, -6.61369e-03, 1.71287e+01,  1.53046e-02, 1.21928e+00, -9.34293e-03, 2.49915e+01},
+    { 2, 3, 2, -1.03512e-01, 1.22285e+00, -5.74989e-02, 8.70536e+00, -1.60040e-02, 9.53385e-01,  1.00344e-02, 1.47550e+01},
+    { 2, 3, 3, -2.51626e-02, 2.43323e+00, -1.30029e-02, 1.09648e+01, -3.23812e-02, 9.21248e-01,  1.88165e-02, 1.06988e+01},
+    { 3, 3, 3, -1.20858e-02, 2.94266e+00, -1.12402e-02, 1.72866e+01, -1.72988e-02, 8.51080e-01,  1.43925e-02, 5.98677e+00},
+    { 3, 4, 3, -1.32724e-01, 1.24145e+00, -7.34932e-02, 8.51670e+00, -1.15656e-02, 9.01101e-01,  7.32291e-03, 1.17007e+01},
+    { 3, 4, 4, -3.42425e-02, 2.59986e+00, -2.12509e-02, 1.25368e+01, -4.54823e-02, 9.25823e-01,  2.84355e-02, 1.14204e+01},
+    {-2, 2, 2, -1.43708e-02, 2.11765e+00,  1.03499e-02, 2.22856e+00, -7.01457e-02, 1.00458e+00,  6.65951e-04, 3.52711e+00},
+    {-2, 3, 2, -1.34751e-01, 1.08821e+00,  7.96321e-02, 1.27858e+00, -1.74388e-02, 1.01083e+00,  5.15606e-03, 1.82061e+00},
+    {-2, 3, 3, -2.00333e-02, 2.03214e+00,  7.15335e-03, 2.49949e+00, -8.94720e-02, 1.00714e+00,  2.71266e-03, 3.76609e+00},
+    {-3, 3, 3, -1.78203e-01, 2.15584e+00,  1.73530e-01, 2.16591e+00, -7.18064e-02, 1.01171e+00,  2.99296e-04, 5.06507e+00},
+    {-3, 4, 3, -1.55284e-01, 1.08704e+00,  9.09275e-02, 1.31882e+00, -1.63145e-02, 1.04521e+00,  9.11357e-03, 1.65083e+00},
+    {-3, 4, 4, -5.85885e-01, 2.17527e+00,  5.73950e-01, 2.18532e+00, -8.41048e-02, 1.00883e+00,  1.66840e-03, 3.77298e+00},
+  };
+  const int nfits = sizeof(fits)/sizeof(fits[0]);
+
+  const int mm = (af < 0.) ? -m : m;
+  const double spin = fabs(af);
+
+  const double *p = NULL;
+  for (int i = 0; i < nfits; i++)
+    if (fits[i][0] == mm && fits[i][1] == l && fits[i][2] == lp) p = fits[i] + 3;
+  if (p == NULL) return 0.;
+
+  const double re   = ((l == lp) ? 1. : 0.) + p[0]*pow(spin,p[1]) + p[2]*pow(spin,p[3]);
+  const double im   = p[4]*pow(spin,p[5]) + p[6]*pow(spin,p[7]);
+  const double sign = ((l+lp) % 2 == 0) ? 1. : -1.;
+
+  /* (-1)^(l+l') once, and once more for negative af */
+  double complex mu = sign*(re + I*im);
+  if (af < 0.) mu *= sign;
+  return conj(mu);
+}
+
 /** 
  *  Function: QNMHybridFitCab_HM_Pompili23
- *  ----------------------------
+ *  --------------------------------------
  *  Global fits of the ringdown coefficients from the 
  *  Pompili et. al. paper, arXiv:2303.18039.
- *  Note: only available for (2,1), (3,3), (4,4)
  *
  *   @param[in] nu                              : symmetric mass ratio
  *   @param[in] X1                              : mass fraction of body 1
@@ -3661,13 +3804,11 @@ void apply_mode_deviations(double *x_mrg, double *delta_x, int *klm, int Nk)
  *   @param[in] chi1                            : dimensionless spin of body 1
  *   @param[in] chi2                            : dimensionless spin of body 2
  *   @param[in] Mbh                             : final mass of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode, a5 not used
  *   @param[in] sigmar,sigmai                   : real and imaginary QNM frequency
  *
  */
-void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, 
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4,
-      double *sigmar, double *sigmai)
+void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
 
   int knqcpeak22_size = EOBPars->knqcpeak22_size;  
@@ -3690,11 +3831,10 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
   const double chi_21D   = delta*chi_S/(1-2.*nu)  + chi_A;
 
   double A[KMAX], dA[KMAX], omg[KMAX], domg[KMAX];
-  double c1f, c2f, d1f, d2f, c1c, c2c, d1c;
+  double c1f, c2f, d1f, d2f;
   
   /* Compute A, dA, omg, domg */
-  if (EOBPars->binary==BINARY_BBH){eob_nqc_point_HM_peak22(NULL,A, dA, omg, domg);
-  }else{eob_nqc_point_BHNS_HM(NULL,A, dA, omg, domg);}
+  RD->targets_peak22(NULL, A, dA, NULL, omg, domg);
 
   /* Correct normalization of A, dA */
   for (int j=0; j<knqcpeak22_size; j++){
@@ -3721,9 +3861,6 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
   for(int j=0; j<knqcpeak22_size; j++){
     int k = knqcpeak22[j];
 
-    /* The QNM frequencies need rescaling */
-    sigmar[k] /= Mbh;
-    sigmai[k] /= Mbh;
 
     /* Fits */
     switch(k)
@@ -3737,11 +3874,32 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
         d1f = 0.018467*chi4 + 0.398621*chi3*nu - 0.050499*chi3 - 0.877201*chisq*nu2 + 0.414553*chisq*nu - 0.068277*chisq - 10.648526*chi*nu3 + 4.104918*chi*nu2 - 0.723576*chi*nu + 0.039227*chi + 42.715534*nu4 - 18.280603*nu3 + 2.236592*nu2 - 0.048094*nu + 0.16335;
         d2f = exp(0.814085*chi3 - 1.197363*chisq*nu + 0.560622*chisq + 6.44667*chi*nu2 - 5.630563*chi*nu + 0.949586*chi + 91.269183*nu3 - 27.329751*nu2 + 1.101262*nu + 1.040761);
         break;
+      case(1):
+        /* l=2, m=2, Pompili+ 2303.18039 (D1)-(D4) */
+        c1f = -4.238246*nu4 + 1.867978*chi*nu3 + 2.043712*nu3 + 0.013161*chisq*nu2 - 0.702488*chi*nu2 - 0.406992*nu2 + 0.062842*chi3*nu + 0.049388*chisq*nu + 0.033885*chi*nu + 0.053589*nu - 0.001777*chi4 - 0.018908*chi3 - 0.019314*chisq - 0.011612*chi + 0.086254;
+        c2f = -63.286459*nu4 + 2.002947*chi*nu3 + 44.331389*nu3 - 3.556173*chisq*nu2 - 5.585851*chi*nu2 - 9.529573*nu2 + 1.021875*chi3*nu + 1.970082*chisq*nu + 1.837724*chi*nu + 1.155695*nu - 0.20348*chi3 - 0.264297*chisq - 0.27076*chi - 0.528763;
+        d1f = -28.423701*nu4 + 4.113463*chi*nu3 + 20.719874*nu3 + 1.033352*chisq*nu2 - 1.652924*chi*nu2 - 6.075679*nu2 + 0.047305*chi3*nu - 0.254351*chisq*nu + 0.090834*chi*nu + 0.780093*nu - 0.013321*chi4 - 0.024203*chi3 - 0.007847*chisq + 0.135758;
+        d2f = exp(-352.249383*nu4 + 9.057306*chi*nu3 + 275.843499*nu3 + 23.975132*chisq*nu2 - 5.268296*chi*nu2 - 81.483314*nu2 - 3.398858*chi3*nu - 10.064954*chisq*nu + 0.464553*chi*nu + 11.184576*nu - 0.163113*chi4 + 0.728816*chi3 + 1.2115*chisq + 0.56269*chi + 0.03571);
+        break;
+      case(3):
+        /* l=3, m=2, spheroidal mode */
+        c1f = -26.991806*nu3 + 8.987763*chi*nu2 + 13.716801*nu2 + 0.641681*chisq*nu - 1.582259*chi*nu - 1.63083*nu - 0.133035*chi3 - 0.111865*chisq + 0.095604*chi + 0.157543;
+        c2f = -51.469773*nu3 - 25.544931*chi*nu2 + 46.209833*nu2 - 1.590623*chisq*nu + 10.127968*chi*nu - 6.484571*nu + 0.121608*chi3 + 0.167231*chisq - 0.999062*chi - 0.716883;
+        d1f = exp(81.222175*nu3 - 0.518291*chi*nu2 - 18.040529*nu2 - 8.684722*chisq*nu - 1.407934*chi*nu + 2.216406*nu - 0.764015*chi3 + 0.691946*chisq + 0.236427*chi - 1.879455);
+        d2f = exp(-215.372399*nu3 - 39.324579*chi*nu2 + 136.20936*nu2 - 24.501503*chisq*nu + 14.379901*chi*nu - 16.842816*nu - 1.819822*chi3 + 3.287882*chisq + 1.463485);
+        break;
       case(4):
         c1f = -0.00956*chi3 + 0.029459*chisq*nu - 0.020264*chisq - 0.494524*chi*nu2 + 0.169463*chi*nu - 0.026285*chi - 5.847417*nu3 + 1.957462*nu2 - 0.171682*nu + 0.093539;
         c2f = -0.057346*chi3 + 0.237107*chisq*nu - 0.094285*chisq - 4.250609*chi*nu2 + 1.763105*chi*nu - 0.315826*chi + 14.801916*nu3 - 7.060581*nu2 + 1.158627*nu - 0.646888;
         d1f = -0.016524*chi3 + 0.221466*chisq*nu - 0.066323*chisq + 0.678442*chi*nu2 - 0.261264*chi*nu + 0.006664*chi + 2.316434*nu3 - 2.192227*nu2 + 0.424582*nu + 0.161577;
         d2f = exp(0.275999*chi3 - 1.830695*chisq*nu + 0.512734*chisq + 29.072515*chi*nu2 - 10.581319*chi*nu + 1.310643*chi + 324.310223*nu3 - 124.681881*nu2 + 13.200426*nu + 0.410855);
+        break;
+      case(7):
+        /* l=4, m=3, spheroidal mode */
+        c1f = 44.311948*nu3 + 4.188908*chi*nu2 - 22.114177*nu2 - 1.365732*chi*nu + 3.386082*nu + 0.041585*chi3 + 0.058908*chi - 0.035315;
+        c2f = -57.968821*nu3 - 9.803187*chi*nu2 + 7.820929*nu2 + 0.337235*chisq*nu + 3.995199*chi*nu + 3.364741*nu + 0.125764*chi3 + 0.146202*chisq - 0.240976*chi - 1.121716;
+        d1f = exp(366.645645*nu3 - 14.823391*chi*nu2 - 161.732513*nu2 + 3.97869*chisq*nu + 6.940856*chi*nu + 19.564699*nu - 0.888286*chi3 - 1.047181*chisq - 0.367801*chi - 2.29578);
+        d2f = exp(730.42296*nu3 + 39.21796*chi*nu2 - 312.960598*nu2 - 10.651167*chi*nu + 37.402567*nu - 0.950676*chi3 - 0.31428*chisq + 1.339732*chi - 0.061894);
         break;
       case(8):
         c1f = 4.519504*chi*nu2 - 1.489036*chi*nu + 0.068403*chi - 1656.065439*nu4 + 817.835726*nu3 - 127.055379*nu2 + 6.921968*nu + 0.009386;
@@ -3749,8 +3907,17 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
         d1f = -0.020644*chi3 + 0.494221*chisq*nu - 0.127074*chisq + 4.297985*chi*nu2 - 1.284386*chi*nu + 0.062684*chi - 44.280815*nu3 + 11.021482*nu2 - 0.162943*nu + 0.166018;
         d2f = exp(37.735116*chi*nu2 - 12.516669*chi*nu + 1.309868*chi - 528.368915*nu3 + 155.115196*nu2 - 6.612448*nu + 0.787726);
         break;
+      case(13):
+        /* l=5, m=5 */
+        c1f = -5.966891*nu3 - 0.206811*chi*nu2 + 1.76928*nu2 + 0.059748*chisq*nu + 0.055078*chi*nu - 0.055272*nu - 0.009957*chi3 - 0.02146*chisq - 0.014528*chi + 0.080368;
+        c2f = -1887.591102*nu4 - 28.499278*chi*nu3 + 794.134711*nu3 + 1.638345*chisq*nu2 + 3.73034*chi*nu2 - 107.010824*nu2 + 1.853723*chi*nu + 6.32117*nu + 0.119703*chi4 - 0.064725*chisq - 0.225283*chi - 1.507483;
+        d1f = 9.018546*nu3 + 0.871799*chi*nu2 - 5.009488*nu2 + 0.168071*chisq*nu - 0.230057*chi*nu + 0.606313*nu - 0.021537*chi3 - 0.050263*chisq + 0.150622;
+        d2f = exp(143.745208*nu3 + 28.839035*chi*nu2 - 64.478227*nu2 - 9.726025*chi*nu + 6.223833*nu + 0.901423*chi + 2.058139);
+        break;
       default:
-        errorexit("Ringdown fits only implemented for (2,1), (3,3) and (4,4) at the moment");
+        /* eob_set_params lets only modes with fits into knqcpeak22, so this is never reached */
+        if (VERBOSE) printf("QNMHybridFitCab_HM_Pompili23: no fits for mode %d at the (2,2) peak\n", k);
+        continue;
     }
 
     if (EOBPars->c3A_lm_size > 0) {
@@ -3769,31 +3936,253 @@ void QNMHybridFitCab_HM_Pompili23(double nu, double X1, double X2, double chi1, 
         }
       }
     }
-    if (EOBPars->c4phi_lm_size > 0) {
-      for (int i=0; i<EOBPars->c4phi_lm_size; i++) {
-        if (EOBPars->c4phi_lm_k[i] == k) {
-          if (DUNEQUAL(EOBPars->c4phi_lm[i], 0., 1e-9))
-            errorexit("c4phi_lm must be zero for modes in knqcpeak22.\n");
+
+    /* As in pyseobnr, c1f of the (2,2) such that the amplitude cannot grow after the peak (their sigmaR is -sigmar) */
+    if (k == 1 && -c[k].sigmar > 2.*c1f*tanh(c2f))
+      c1f = -c[k].sigmar/(2.*tanh(c2f));
+
+    /* Constrained coefficients, then the fitted ones */
+    QNMHybridFitCab_Pompili23_constrained(A[k], dA[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                          &c[k].a1, &c[k].a4, &c[k].b1);
+    c[k].a2 = c1f;
+    c[k].a3 = c2f;
+    c[k].b2 = d1f;
+    c[k].b3 = d2f;
+    c[k].b4 = 0.;
+  }
+}
+
+
+/** 
+ *  Function: QNMHybridFitCab_HM_Albanesi26
+ *  ---------------------------------------
+ *  Global fits of the ringdown coefficients from the 
+ *  Albanesi et al. paper (in prep), for (2,1), (2,2), (3,2), (3,3), (4,4).
+ *  The (3,2) ones are for the **spheroidal** mode.
+ *  Fitted coefficients:
+ *    (2,2)       : c1f, c2f, d1f, d2f
+ *    (4,4)       : c1f, c2f, d2f;  d1f = alpha21
+ *    other modes : c2f, d2f;       c1f = alpha21/2, d1f = alpha21
+ *
+ *   @param[in] nu                              : symmetric mass ratio
+ *   @param[in] X1                              : mass fraction of body 1
+ *   @param[in] X2                              : mass fraction of body 2
+ *   @param[in] chi1                            : dimensionless spin of body 1
+ *   @param[in] chi2                            : dimensionless spin of body 2
+ *   @param[in] Mbh                             : final mass of the remnant BH
+ *   @param[out] c                              : postpeak template coefficients per mode
+ *   @param[in] sigmar,sigmai                   : real and imaginary QNM frequency
+ *
+ */
+void QNMHybridFitCab_HM_Albanesi26(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
+{
+  int knqcpeak22_size = EOBPars->knqcpeak22_size;  
+  int *knqcpeak22     = EOBPars->knqcpeak22;
+
+  const double chi_eff = X1*chi1 + X2*chi2;
+  const double S_hat   = 0.5*(chi_eff + (X1-X2)*(X1*chi1 - X2*chi2));
+  const double nu2         = nu*nu;
+  const double nu3         = nu2*nu;
+  const double nu4         = nu3*nu;
+  const double S_hat2      = S_hat*S_hat;
+  const double S_hat3      = S_hat2*S_hat;
+  const double chi_eff2    = chi_eff*chi_eff;
+  const double chi_eff3    = chi_eff2*chi_eff;
+
+  double A[KMAX], dA[KMAX], d2A[KMAX], omg[KMAX], domg[KMAX];
+  double c1f, c2f, d1f, d2f;
+  
+  /* Compute A, dA, d2A, omg, domg */
+  RD->targets_peak22(NULL, A, dA, d2A, omg, domg);
+
+  /* Correct normalization of A, dA */
+  for (int j=0; j<knqcpeak22_size; j++){
+    int k = knqcpeak22[j];
+    int l = LINDEX[k];
+    A[k]  *= sqrt((l+2)*(l+1)*l*(l-1));
+    dA[k] *= sqrt((l+2)*(l+1)*l*(l-1));
+    d2A[k]*= sqrt((l+2)*(l+1)*l*(l-1));
+  }
+
+  /* c1f, d1f of the modes other than the (2,2) */
+  double alpha21[KMAX], alpha1[KMAX], omega1[KMAX];
+  QNM_coefs(abh, alpha21, alpha1, omega1);
+
+  /* Overwrite fits of A, omg at peak with user input values if given. */
+  if (VERBOSE & (EOBPars->Alm_mrg_size + EOBPars->omglm_mrg_size > 0))
+    printf("Overwriting A_peak and omg_peak with user-specified values\n");
+  if (EOBPars->Alm_mrg_size > 0)
+    overwrite_mode_array(A, EOBPars->Alm_mrg, EOBPars->Alm_mrg_k, EOBPars->Alm_mrg_size);
+  if (EOBPars->omglm_mrg_size > 0)
+    overwrite_mode_array(omg, EOBPars->omglm_mrg, EOBPars->omglm_mrg_k, EOBPars->omglm_mrg_size);
+
+  /* Apply deviations from fitted merger quantities here by hand */
+  if (EOBPars->delta_Alm_mrg_size > 0)
+    apply_mode_deviations(A, EOBPars->delta_Alm_mrg, knqcpeak22, knqcpeak22_size);
+  if (EOBPars->delta_omglm_mrg_size > 0)
+    apply_mode_deviations(omg, EOBPars->delta_omglm_mrg, knqcpeak22, knqcpeak22_size);
+
+  for(int j=0; j<knqcpeak22_size; j++){
+    int k = knqcpeak22[j];
+
+
+    /* Fits */
+    switch(k)
+    {
+      case(-1):
+        if (VERBOSE) printf("QNMHybridFitCab_HM_Albanesi26: no modes selected in knqcpeak22\n");
+        continue;
+      case(0):
+        /* l=2, m=1 */
+        c1f = 0.5*alpha21[0];
+        {
+          // FIXME: we should remove clamping
+          /* Same spin cap as the (2,1) amplitude at the peak, see eob_nqc_point_HM_peak22_Albanesi26 */
+          const double chi_c  = MIN(chi_eff, 0.70 + 1.08*nu);
+          const double chi_c2 = chi_c*chi_c;
+          const double chi_c3 = chi_c2*chi_c;
+          c2f = 4.7861280675438991*chi_c*nu - 16.563362825950431*chi_c*nu2 - 0.72438226832210373*chi_c + 5.0604372708611232*chi_c2*nu - 0.89550554243440905*chi_c2 + 0.33559982914166442*chi_c3 + 9.542679433160167*nu2 - 1.0266521004993898;
+        }
+        d1f = alpha21[0];
+        d2f = -27.438005512823011*chi_eff*nu + 53.568465878805377*chi_eff*nu2 + 4.6810389003428527*chi_eff - 18.129330694134389*chi_eff2*nu + 4.7169691878430173*chi_eff2 + 0.61866063605769406*chi_eff3 - 20.562902289666663*nu + 78.34395671694196*nu2 - 95.886048125934622*nu3 + 5.0165980346202037;
+        break;
+      case(1):
+        /* l=2, m=2 */
+        c1f = -0.032476268333592864*S_hat*nu - 0.3078894650731942*S_hat*nu2 - 0.0086740889508261521*S_hat - 0.10630281017890043*S_hat2*nu - 0.0077723342887431896*S_hat2 - 0.021615343652653385*S_hat3 + 0.016361717419800807*nu - 0.075869181810803113*nu2 - 0.038976785035933166*nu3 + 0.080081102293565964;
+        c2f = 2.6511161596140513*S_hat*nu - 8.2427480149534276*S_hat*nu2 - 0.4171430677303587*S_hat + 1.535153001372038*S_hat2*nu - 0.41207299620379395*S_hat2 - 0.19658062634048398*S_hat3 + 1.3662408797997825*nu - 6.6332319019183146*nu2 + 17.333915570582143*nu3 - 0.65692377682824321;
+        d1f = 0.14039677976900175*S_hat*nu - 3.2393355153087131*S_hat*nu2 + 6.7569106367575378*S_hat*nu3 + 0.016096625442928263*S_hat - 0.69505376484853787*S_hat2*nu + 2.0503926987068302*S_hat2*nu2 - 0.017245632393572654*S_hat2 - 0.12048329446325803*S_hat3*nu - 0.039086082529363936*S_hat3 + 0.24139104201732736*nu - 1.28093117713117*nu2 + 2.9942232255690233*nu3 - 6.740565110837351*nu4 + 0.15455285160296106;
+        d2f = -2.0366593077822022*S_hat*nu + 5.2647544650404763*S_hat*nu2 + 1.6631202591311154*S_hat - 2.8128902216317391*S_hat2*nu + 1.8871136708828014*S_hat2 + 2.0521909555494626*S_hat3 + 23.027928656652474*nu2 - 65.51652869569142*nu3 + 1.5549096983688171;
+        break;
+      case(3):
+        /* l=3, m=2, spheroidal mode */
+        c1f = 0.5*alpha21[3];
+        c2f = 2.826090854610968*S_hat*nu - 9.6278315994569503*S_hat*nu2 - 0.51031845265622922*S_hat - 3.2323377018614812*S_hat2*nu + 0.40871686139002289*S_hat2 - 0.97291942852033031*S_hat3 + 3.5494992082499319*nu + 10.338755856872325*nu2 - 37.289419420376397*nu3 - 1.0826568763982063;
+        d1f = alpha21[3];
+        d2f = -14.25536156638346*S_hat*nu + 2.9404198510313599*S_hat*nu2 + 3.8796829423350814*S_hat - 25.056832735797915*S_hat2*nu + 4.6491349637101491*S_hat2 + 1.6722298441320991*S_hat3 - 10.695067366090159*nu + 43.153606712779499*nu2 - 145.34145100630292*nu3 + 4.3699150824886361;
+        break;
+      case(4):
+        /* l=3, m=3 */
+        c1f = 0.5*alpha21[4];
+        c2f = 4.2948983521605815*chi_eff*nu - 1.8700017214472271*chi_eff + 2.3237739780026172*chi_eff2*nu - 0.38239105251624617*chi_eff2 + 0.79598259039823027*chi_eff3 + 1.3567729737353242*nu - 25.684173647551351*nu3 - 0.938036909478974;
+        d1f = alpha21[4];
+        d2f = -19.81605144599536*chi_eff*nu2 + 1.8391746692248969*chi_eff - 10.527483823516659*chi_eff2*nu + 2.782776383432489*chi_eff2 + 0.25841599053731368*chi_eff3 - 7.3485379922794252*nu + 78.59943036830532*nu3 + 3.0361046769903912;
+        break;
+      case(8):
+        /* l=4, m=4 */
+        c1f = -0.25611032139561124*S_hat*nu + 0.47788966764634655*S_hat*nu2 + 0.91968754716626966*S_hat*nu3 - 0.0048026643047591727*S_hat - 0.46412251789386871*S_hat2*nu + 1.5239138506072194*S_hat2*nu2 - 0.035175145378365663*S_hat3*nu - 0.022416954365417213*S_hat3 + 0.29352895720277056*nu - 6.5234633056353992*nu2 + 52.359705284079972*nu3 - 123.41377892424252*nu4 + 0.087307771481732827;
+        c2f = -9.1149765408860155*S_hat*nu + 211.04989643259489*S_hat*nu2 - 701.99726123646178*S_hat*nu3 - 0.46476297831961993*S_hat + 3.5550366255997861*S_hat2*nu - 17.721796956927786*S_hat2*nu2 + 0.37879800528051211*S_hat2 - 2.8436322623062282*S_hat3*nu - 0.6529791575315248*S_hat3 - 1.5093205750124796*S_hat2*S_hat2 - 0.096069324508374604*nu + 34.542119444007035*nu2 - 158.76153372218656*nu3 - 0.87276780188956626;
+        d1f = alpha21[8];
+        d2f = -13.028293761914369*chi_eff*nu + 3.0878400767202701*chi_eff - 20.90463371920924*chi_eff2*nu + 4.2825407376106979*chi_eff2 - 192.72140398490055*nu2 + 919.90044033042204*nu3 + 3.1302213595614519;
+        break;
+      case(7): {
+        /* l=4, m=3, spheroidal mode. PLACEHOLDER: the Pompili+ 2303.18039 fits. They are in M, the
+           factor Mbh in c1f, d1f undoes the rescaling below */
+        const double delta = X1 - X2;
+        const double chi_S = 0.5*(chi1 + chi2);
+        const double chi_A = 0.5*(chi1 - chi2);
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        c1f = (44.311948*nu3 + 4.188908*chi*nu2 - 22.114177*nu2 - 1.365732*chi*nu + 3.386082*nu + 0.041585*chi3 + 0.058908*chi - 0.035315)*Mbh;
+        c2f = -57.968821*nu3 - 9.803187*chi*nu2 + 7.820929*nu2 + 0.337235*chisq*nu + 3.995199*chi*nu + 3.364741*nu + 0.125764*chi3 + 0.146202*chisq - 0.240976*chi - 1.121716;
+        d1f = exp(366.645645*nu3 - 14.823391*chi*nu2 - 161.732513*nu2 + 3.97869*chisq*nu + 6.940856*chi*nu + 19.564699*nu - 0.888286*chi3 - 1.047181*chisq - 0.367801*chi - 2.29578)*Mbh;
+        d2f = exp(730.42296*nu3 + 39.21796*chi*nu2 - 312.960598*nu2 - 10.651167*chi*nu + 37.402567*nu - 0.950676*chi3 - 0.31428*chisq + 1.339732*chi - 0.061894);
+        break;
+      }
+      case(13): {
+        /* l=5, m=5. PLACEHOLDER: the Pompili+ 2303.18039 fits. They are in M, the factor Mbh in
+           c1f, d1f undoes the rescaling below */
+        const double delta = X1 - X2;
+        const double chi_S = 0.5*(chi1 + chi2);
+        const double chi_A = 0.5*(chi1 - chi2);
+        const double chi   = chi_S + chi_A*delta/(1. - 2.*nu);
+        const double chisq = chi*chi;
+        const double chi3  = chisq*chi;
+        const double chi4  = chi3*chi;
+        c1f = (-5.966891*nu3 - 0.206811*chi*nu2 + 1.76928*nu2 + 0.059748*chisq*nu + 0.055078*chi*nu - 0.055272*nu - 0.009957*chi3 - 0.02146*chisq - 0.014528*chi + 0.080368)*Mbh;
+        c2f = -1887.591102*nu4 - 28.499278*chi*nu3 + 794.134711*nu3 + 1.638345*chisq*nu2 + 3.73034*chi*nu2 - 107.010824*nu2 + 1.853723*chi*nu + 6.32117*nu + 0.119703*chi4 - 0.064725*chisq - 0.225283*chi - 1.507483;
+        d1f = (9.018546*nu3 + 0.871799*chi*nu2 - 5.009488*nu2 + 0.168071*chisq*nu - 0.230057*chi*nu + 0.606313*nu - 0.021537*chi3 - 0.050263*chisq + 0.150622)*Mbh;
+        d2f = exp(143.745208*nu3 + 28.839035*chi*nu2 - 64.478227*nu2 - 9.726025*chi*nu + 6.223833*nu + 0.901423*chi + 2.058139);
+        break;
+      }
+      default:
+        if (VERBOSE) printf("QNMHybridFitCab_HM_Albanesi26: no fits for mode %d at the (2,2) peak\n", k);
+        continue;
+    }
+
+    /* The fits are for the template time in Mbh, rescale the rates to time in M */
+    c1f /= Mbh;
+    d1f /= Mbh;
+
+    if (EOBPars->c3A_lm_size > 0) {
+      if (VERBOSE) printf("Overwriting ringdown coefficient c3A for mode %d in nqcpeak22.\n", k);
+      for (int i=0; i<EOBPars->c3A_lm_size; i++) {
+        if (EOBPars->c3A_lm_k[i] == k) {
+          c2f = EOBPars->c3A_lm[i];
+        }
+      }
+    }
+    if (EOBPars->c3phi_lm_size > 0) {
+      if (VERBOSE) printf("Overwriting ringdown coefficient c3phi for mode %d in nqcpeak22.\n", k);
+      for (int i=0; i<EOBPars->c3phi_lm_size; i++) {
+        if (EOBPars->c3phi_lm_k[i] == k) {
+          d2f = EOBPars->c3phi_lm[i];
         }
       }
     }
 
-    /* Constrained coefficients*/
-    c1c = (dA[k]  + sigmar[k]*A[k])*cosh(c2f)*cosh(c2f)/c1f;
-    c2c =  A[k]   - (dA[k] + sigmar[k]*A[k])*cosh(c2f)*sinh(c2f)/c1f;
-    d1c = (omg[k] - sigmai[k])*(1+d2f)/(d1f*d2f);
-
-    /* Finalize*/
-    ca1[k] = c1c;
-    ca2[k] = c1f;
-    ca3[k] = c2f;
-    ca4[k] = c2c;
-    cb1[k] = -d1c;
-    cb2[k] = d1f;
-    cb3[k] = d2f;
-    cb4[k] = 0.;
+    /* Constrained coefficients, then the fitted ones. Without a d2A fit as in Pompili+, a5 = 0 */
+    if (RD->d2A_ok[k]) {
+      QNMHybridFitCab_Albanesi26_constrained(A[k], dA[k], d2A[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                            &c[k].a1, &c[k].a4, &c[k].a5, &c[k].b1);
+    } else {
+      QNMHybridFitCab_Pompili23_constrained(A[k], dA[k], omg[k], c[k].sigmar, c[k].sigmai, c1f, c2f, d1f, d2f,
+                                            &c[k].a1, &c[k].a4, &c[k].b1);
+      c[k].a5 = 0.;
+    }
+    c[k].a2 = c1f;
+    c[k].a3 = c2f;
+    c[k].b2 = d1f;
+    c[k].b3 = d2f;
+    c[k].b4 = 0.;
   }
 }
+
+/**
+ * Function: QNMHybridFitCab_Albanesi26_constrained
+ * ------------------------------------------------
+ *   Constrained coefficients of the Albanesi+ (in prep) ringdown template, from the amplitude,
+ *   its first two time derivatives and the frequency at the start of the template, given the
+ *   fitted ones. The template is
+ *     A(x)   = [ca1 tanh(c1f x + c2f) + ca4 + ca5/cosh(c1f x + c2f)] exp(-sigmar x)
+ *     phi(x) = -cb1 log[(1 + d2f exp(-d1f x))/(1 + d2f)] - sigmai x
+ *   and A, dA, d2A, omg are matched at x = 0. All times and rates in the same units as x.
+ *   A zero c1f, or d1f, d2f, give a zero amplitude, or phase, correction.
+ *
+ *   @param[in]  A, dA, d2A, omg : amplitude, its first two time derivatives and frequency at the start
+ *   @param[in]  sigmar, sigmai  : QNM frequency, real and imaginary part
+ *   @param[in]  c1f, c2f        : fitted amplitude coefficients
+ *   @param[in]  d1f, d2f        : fitted phase coefficients
+ *   @param[out] ca1, ca4, ca5   : constrained amplitude coefficients
+ *   @param[out] cb1             : constrained phase coefficient
+ */
+void QNMHybridFitCab_Albanesi26_constrained(double A, double dA, double d2A, double omg, double sigmar, double sigmai,
+                                            double c1f, double c2f, double d1f, double d2f,
+                                            double *ca1, double *ca4, double *ca5, double *cb1)
+{
+  *ca1 = *ca4 = *ca5 = *cb1 = 0.;
+
+  if (c1f != 0.) {
+    const double Aa = A*sigmar + dA;
+    const double Ab = A*sigmar*sigmar + 2.*sigmar*dA + d2A;
+    *ca1 = -0.5/SQ(c1f) * (c1f*Aa*(cosh(2.*c2f) - 3.) + Ab*sinh(2.*c2f));
+    *ca4 = A + Ab*SQ(cosh(c2f))/SQ(c1f) + Aa*cosh(c2f)*sinh(c2f)/c1f;
+    *ca5 = -cosh(c2f)/SQ(c1f) * (Ab + 2.*c1f*Aa*tanh(c2f));
+  }
+  if (d1f != 0. && d2f != 0.)
+    *cb1 = (sigmai - omg)*(1. + d2f)/(d1f*d2f);
+}
+
 
 /** 
  *  Function: QNM_coefs
@@ -4412,14 +4801,11 @@ void bhns_cases(double nu, double af, double chi1, double lambda, int *binary, i
  *   @param[in] aK                               : a1 + a2
  *   @param[in] Mbh                              : final mass of the remnant BH
  *   @param[in] abh                              : final spin of the remnant BH
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[out] sigmar,sigmai                   : real and imaginary part of QNM frequency
  *
  */
-void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, 
-			double Mbh, double abh,  
-			double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-			double *sigmar, double *sigmai)
+void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
   const double a12   = X1*chi1 - X2*chi2;
   const double X12   = X1 - X2;
@@ -4456,9 +4842,9 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
   
   for (int k=0; k<KMAX; k++) {
     modeon[k] = 0; /* off */
-    sigmar[k] = sigmai[k] = 0.;
-    ca1[k] = ca2[k] = ca3[k] = ca4[k] = 0.;
-    cb1[k] = cb2[k] = cb3[k] = cb4[k] = 0.;
+    c[k].sigmar = c[k].sigmai = 0.;
+    c[k].a1 = c[k].a2 = c[k].a3 = c[k].a4 = 0.;
+    c[k].b1 = c[k].b2 = c[k].b3 = c[k].b4 = 0.;
   }
     
     modeon[0]  = 1;
@@ -4615,8 +5001,8 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
   
   for (int k=0; k<KMAX; k++) {
     if (modeon[k]) {
-      sigmar[k] = alpha1[k];
-      sigmai[k] = omega1[k];
+      c[k].sigmar = alpha1[k];
+      c[k].sigmai = omega1[k];
       Domg[k] 	= omega1[k] - Mbh*omgmrg[k];
     }
   }
@@ -4625,17 +5011,24 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
     if (modeon[k]) {
       c2A[k] = 0.5*alpha21[k];
       double cosh_c3A= cosh(c3A[k]);  
-      ca1[k] = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
-      ca2[k] = c2A[k];
-      ca3[k] = c3A[k];
-      ca4[k] = Amrg[k] - ca1[k]*tanh(c3A[k]);
-      cb2[k] = alpha21[k];
-      cb3[k] = c3phi[k];
-      cb4[k] = c4phi[k];
-      cb1[k] = Domg[k]*(1+c3phi[k]+c4phi[k])/(cb2[k]*(c3phi[k] + 2*c4phi[k]));
+      c[k].a1 = Amrg[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
+      c[k].a2 = c2A[k];
+      c[k].a3 = c3A[k];
+      c[k].a4 = Amrg[k] - c[k].a1*tanh(c3A[k]);
+      c[k].b2 = alpha21[k];
+      c[k].b3 = c3phi[k];
+      c[k].b4 = c4phi[k];
+      c[k].b1 = Domg[k]*(1+c3phi[k]+c4phi[k])/(c[k].b2*(c3phi[k] + 2*c4phi[k]));
     }
   }
   
+  /* template time in M: rates in units of 1/M */
+  for (int k=0; k<KMAX; k++) {
+    c[k].a2    /= Mbh;
+    c[k].b2    /= Mbh;
+    c[k].sigmar /= Mbh;
+    c[k].sigmai /= Mbh;
+  }
 }
 
 /** 
@@ -4645,7 +5038,7 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
  *    disruption cases.
  *   From Gonzalez+2022 and updated for Gonzalez+ in prep.
  *
- *   @param[out] ca1,ca2,ca3,ca4,cb1,cb2,cb3,cb4 : phenomenological parameters of the postpeak template
+ *   @param[out] c                              : postpeak template coefficients per mode
  *   @param[in] nu                               : symmetric mass ratio
  *   @param[in] X1                               : mass fraction of body 1
  *   @param[in] X2                               : mass fraction of body 2
@@ -4661,10 +5054,9 @@ void QNMHybridFitCab_BHNS_HM(double nu, double X1, double X2, double chi1, doubl
  *   @param[out] sigmar,sigmai                   : real and imaginary part of QNM frequency
  *
  */
-void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *cb1, double *cb2, double *cb3, double *cb4, 
-                    double *sigmar, double *sigmai, double nu, double chi1, double chi2, double X1, double X2, double aK, double Mbh, double abh,
-                    double *Apeak, double *alpha2)
+void postpeak_coef(double nu, double X1, double X2, double chi1, double chi2, double aK, double Mbh, double abh, RingdownCoefs *c)
 {
+  double Apeak[KMAX], alpha2[KMAX];
   const double a12   = X1*chi1 - X2*chi2;
   const double X12   = X1 - X2;
   const double Shat  = 0.5*(aK + a12*X12);
@@ -4698,9 +5090,9 @@ void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *c
 
   for (int k=0; k<KMAX; k++) {
     modeon[k] = 0; /* off */
-    sigmar[k] = sigmai[k] = 0.;
-    ca1[k] = ca2[k] = ca3[k] = ca4[k] = 0.;
-    cb1[k] = cb2[k] = cb3[k] = cb4[k] = 0.;
+    c[k].sigmar = c[k].sigmai = 0.;
+    c[k].a1 = c[k].a2 = c[k].a3 = c[k].a4 = 0.;
+    c[k].b1 = c[k].b2 = c[k].b3 = c[k].b4 = 0.;
   }
 
   modeon[1]  = 1;
@@ -4815,21 +5207,33 @@ void postpeak_coef(double *ca1, double *ca2, double *ca3, double *ca4, double *c
 	    
   /* from Nagar et al arxiv:2001.09082 */
   for (int k=0; k<KMAX; k++) {
-    sigmar[k] = alpha1[k];
-    sigmai[k] = omega1[k];
+    c[k].sigmar = alpha1[k];
+    c[k].sigmai = omega1[k];
     Domega[k] = omega1[k]-Mbh*Opeak[k];     
     /** These are the same for all modes given the constraints
      * for physically correct behaviour of the fits */
       c2A[k] = 0.5*alpha21[k];
       double cosh_c3A= cosh(c3A[k]);  
-      ca1[k] = Apeak[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
-      ca2[k] = c2A[k];
-      ca3[k] = c3A[k];
-      ca4[k] = Apeak[k] - ca1[k]*tanh(c3A[k]);
-      cb2[k] = alpha21[k];
-      cb3[k] = c3phi[k];
-      cb4[k] = c4phi[k];
-      cb1[k] = Domega[k]*(1+c3phi[k]+c4phi[k])/(cb2[k]*(c3phi[k] + 2*c4phi[k]));
+      c[k].a1 = Apeak[k]*alpha1[k]*cosh_c3A*cosh_c3A/c2A[k];
+      c[k].a2 = c2A[k];
+      c[k].a3 = c3A[k];
+      c[k].a4 = Apeak[k] - c[k].a1*tanh(c3A[k]);
+      c[k].b2 = alpha21[k];
+      c[k].b3 = c3phi[k];
+      c[k].b4 = c4phi[k];
+      c[k].b1 = Domega[k]*(1+c3phi[k]+c4phi[k])/(c[k].b2*(c3phi[k] + 2*c4phi[k]));
+  }
+  /* template time in M: rates in units of 1/M */
+  for (int k=0; k<KMAX; k++) {
+    c[k].a2    /= Mbh;
+    c[k].b2    /= Mbh;
+    c[k].sigmar /= Mbh;
+    c[k].sigmai /= Mbh;
+    alpha2[k] /= Mbh;
+  }
+  for (int k=0; k<KMAX; k++) {
+    c[k].Apeak  = Apeak[k];
+    c[k].alpha2 = alpha2[k];
   }
 }
 
@@ -6080,12 +6484,13 @@ void QNM_bhns_td(double af, double *alpha1, double *alpha2, double *omega1, doub
  *   @param[in]   dyn      : EOB dynamics
  *   @param[out]  A_tmp    : RWZ-normalized Amplitude at the NQC point 
  *   @param[out]  dA_tmp   : first time derivative of the RWZ-normalized amplitude at the NQC point 
+ *   @param[out]  d2A_tmp  : not used, no fits of d2A
  *   @param[out]  omg_tmp  : omega at the NQC point 
  *   @param[out]  domg_tmp : first time derivative of the frequency at the NQC point 
  *   @param[in]   abh      : spin of the final BH
  *
  */
-void eob_nqc_point_BHNS_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *omg_tmp, double *domg_tmp)
+void eob_nqc_point_BHNS_HM(Dynamics *dyn, double *A_tmp, double *dA_tmp, double *d2A_tmp, double *omg_tmp, double *domg_tmp)
 {
   /** BHNS fits just for omega^NQC and domega^NQC, and amplitude. With BBH from arxiv:2001.09082 **/
   const double nu   = EOBPars->nu;
