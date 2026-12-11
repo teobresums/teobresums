@@ -342,11 +342,11 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   /* PA->ODE handover near the LSO: PA step MIN(dr, 0.12 Delta_r_P^(5/8)) down to rLSO + 8 Delta_r_P (zone 1),
      then Delta_r_P/8 (zone 2). User's rmin, dr restored after the PA; standard range on failure. */
   int lso_active = 0, lso_zone2_size = 0;
-  double lso_zone2_dr = 0., lso_zone1_end = 0.;
+  double lso_zone2_dr = 0., lso_zone1_end = 0., rLSO = 0., DrP = 0.;
   const double pa_rmin_save = EOBPars->postadiabatic_dynamics_rmin;
   const double pa_dr_save   = EOBPars->postadiabatic_dynamics_dr;
   if (use_postadiab_dyn && EOBPars->postadiabatic_dynamics_lso) {
-    double rLSO, pphiLSO, DrP;
+    double pphiLSO;
     if (use_spins == MODE_SPINS_GENERIC || EOBPars->chi1 != 0. || EOBPars->chi2 != 0.) {
       PRWARN("postadiabatic_dynamics_lso: nonspinning only; standard PA range used.");
     } else if (EOBPars->postadiabatic_dynamics_lso_xL >= 0.) {
@@ -1090,6 +1090,13 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
 
   Waveform_lm_push (&hlm, size);
   Dynamics_push (&dyn, size);
+
+  if (lso_active && pasize > 0) {
+    const double wig = eob_postadiab_lso_wiggle(dyn, rLSO, DrP, pasize-1);
+    if (VERBOSE) PRFORMd("lso_wiggle", wig);
+    if (wig > EOBPars->postadiabatic_dynamics_lso_tol)
+      PRWARN("postadiabatic_dynamics_lso: wiggle after the handover above postadiabatic_dynamics_lso_tol.");
+  }
 
   /* Find peak of Omega */
   int index_pk = dyn->size-1;

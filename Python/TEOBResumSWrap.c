@@ -298,6 +298,9 @@ int SetOptionalVariables(PyObject* dict){
   if ( PyDict_GetItemString(dict, "postadiabatic_dynamics_lso_xL") != NULL ) {
     EOBPars->postadiabatic_dynamics_lso_xL = PyFloat_AsDouble(PyDict_GetItemString(dict, "postadiabatic_dynamics_lso_xL"));
   }
+  if ( PyDict_GetItemString(dict, "postadiabatic_dynamics_lso_tol") != NULL ) {
+    EOBPars->postadiabatic_dynamics_lso_tol = PyFloat_AsDouble(PyDict_GetItemString(dict, "postadiabatic_dynamics_lso_tol"));
+  }
   if ( PyDict_GetItemString(dict, "hlm_inspiral_nodes") != NULL ) {
     EOBPars->hlm_inspiral_nodes = YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "hlm_inspiral_nodes")));
   }

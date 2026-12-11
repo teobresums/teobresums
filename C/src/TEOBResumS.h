@@ -775,6 +775,7 @@ typedef struct tagEOBParameters
   double postadiabatic_dynamics_rmin;                   /**< Minimum radius to reach for PA (default=14)*/
   int postadiabatic_dynamics_lso;                       /**< End PA at rLSO + sqrt(-x_L/6) Delta_r_P instead of rmin, nonspinning */
   double postadiabatic_dynamics_lso_xL;                 /**< Handover depth x_L < 0 in the scaled transition time (default -8) */
+  double postadiabatic_dynamics_lso_tol;                /**< Warn if the wiggle after the handover exceeds this (default 1e-3) */
 
   /* inspiral multipoles on radial nodes */
   int hlm_inspiral_nodes;                               /**< Inspiral multipoles (r > 12) on radial nodes + splines */
@@ -1138,6 +1139,7 @@ void eob_spin_dyn_Sproj_interp(DynamicsSpin *dyn, double time,
 /* TEOBResumSPostAdiabatic.c */
 int eob_dyn_Npostadiabatic(Dynamics *dyn, double r0, DynamicsSpin *spin);
 int eob_postadiab_lso_transition(Dynamics *dyn, double *rLSO, double *pphiLSO, double *Delta_r_P);
+double eob_postadiab_lso_wiggle(Dynamics *dyn, double rLSO, double Delta_r_P, int i_sw);
 
 /* TEOBResumSInitialCondition.c */
 extern int (*eob_dyn_ic)(); /* defined in TEOBResumSPars.c*/
