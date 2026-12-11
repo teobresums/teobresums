@@ -2024,6 +2024,9 @@ if (STREQUAL(val, nqc_hlm_opt[eobp->nqc_coefs_hlm])) break;
   if (STREQUAL(key,"postadiabatic_dynamics_rmin")) {
     eobp->postadiabatic_dynamics_rmin = par_get_d(val);
   }
+  if (STREQUAL(key,"postadiabatic_dynamics_dr")) {
+    eobp->postadiabatic_dynamics_dr = par_get_d(val);
+  }
   if (STREQUAL(key,"postadiabatic_dynamics_stop")) {
     eobp->postadiabatic_dynamics_stop = YESNO2INT(string_trim(val));
   }
@@ -2399,6 +2402,7 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = %d\n"    , "postadiabatic_dynamics_N", eobp->postadiabatic_dynamics_N);
   fprintf(f,"%s = %d\n"    , "postadiabatic_dynamics_size", eobp->postadiabatic_dynamics_size);
   fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_rmin", eobp->postadiabatic_dynamics_rmin);
+  fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_dr", eobp->postadiabatic_dynamics_dr);
   fprintf(f,"%s = \"%s\"\n", "postadiabatic_dynamics_stop", INT2YESNO(eobp->postadiabatic_dynamics_stop));
 
   /* Deviations */
