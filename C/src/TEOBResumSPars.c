@@ -485,6 +485,10 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
     eobp->use_flm                   = USEFLM_22PN;
     eobp->use_flm_h                 = USEFLM_H_HM;
     eobp->hlm_inspiral_nodes        = 1;
+    eobp->postadiabatic_dynamics_lso = 1;
+    eobp->postadiabatic_dynamics_dr = 0.05;
+    eobp->ode_abstol                = 1e-14; /* removes a ~1e-8 eccentricity from step-size chatter at q ~ 1e5 */
+    eobp->ode_reltol                = 1e-12;
     eobp->use_a6c_fits              = a6c_fits_NO;
     eobp->use_cN3LO_fits            = cN3LO_fits_NO;
     eobp->A_pot                     = A_6p5PNP16;
