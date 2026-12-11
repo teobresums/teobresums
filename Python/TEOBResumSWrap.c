@@ -355,6 +355,15 @@ int SetOptionalVariables(PyObject* dict){
     }
   }
 
+  if ( PyDict_GetItemString(dict, "use_Fr_order") != NULL ) { 
+    char* val;
+    val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_Fr_order"));
+    for(EOBPars->use_Fr_order=0; EOBPars->use_Fr_order<=USE_FR_ORDER_NOPT; EOBPars->use_Fr_order++){
+      if (EOBPars->use_Fr_order == USE_FR_ORDER_NOPT) EOBPars->use_Fr_order = USE_FR_ORDER_2PN;
+      if (STREQUAL(val,use_Fr_order_opt[EOBPars->use_Fr_order])) break;
+    }
+  }
+
   if ( PyDict_GetItemString(dict, "use_Fr_pade") != NULL ) { 
     EOBPars->use_Fr_pade =  YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_Fr_pade")));
   }

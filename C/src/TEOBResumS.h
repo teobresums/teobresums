@@ -379,7 +379,7 @@ enum{
 };
 static const char* const use_flm_nc_opt[] = {"no", "l2m2", "impqc", "undefined"};
 
-/** List of options for deltalm_nc */
+/** List of options for flux_nc_order */
 enum{
   FLUX_NC_ORDER_0PN,           /**< 0PN */
   FLUX_NC_ORDER_1PN,           /**< 1PN */
@@ -401,6 +401,18 @@ enum{
   USE_FR_NOPT           /**< number of Fr options */
 };
 static const char* const use_Fr_opt[] = {"no", "ecc", "BD", "next", "full", "undefined"};
+
+/** List of options for use_Fr_order */
+enum{
+  USE_FR_ORDER_0PN,           /**< 0PN */
+  USE_FR_ORDER_1PN,           /**< 1PN */
+  USE_FR_ORDER_15PN,          /**< 1.5PN */
+  USE_FR_ORDER_2PN,           /**< 2PN */
+  USE_FR_ORDER_25PN,          /**< 2.5PN */
+  USE_FR_ORDER_3PN,           /**< 3PN */
+  USE_FR_ORDER_NOPT           /**< Number of delta lm nc orders */
+};
+static const char* const use_Fr_order_opt[] = {"0PN", "1PN", "1.5PN", "2PN", "2.5PN", "3PN"};
 
 /** List of options for hathlm_nc */
 enum{
@@ -955,6 +967,7 @@ typedef struct tagEOBParameters
   int use_dlm_nc_order;                                 /**< NEW, INDEX FOR  # "1PN", "1.5PN", "2PN", "2PN_notail" */
   int use_h22_nc_complex;                               /**< NEW, Flag for complex resummed h22_nc */
   int use_Fr;                                           /**< NEW, INDEX FOR  # "no", "ecc", "BD", "next", "full" */
+  int use_Fr_order;                                     /**< NEW, INDEX FOR  # "0PN", "1PN", "1.5PN", "2PN", "2.5PN", "3PN" */
   int use_Fr_pade;                                      /**< NEW, Flag for resummed Fr */
   int use_tidal, use_spins, use_tidal_gravitomagnetic;  /**< Flag for tides, spins and gravito-magnetic tides */
   int use_geometric_units;                              /**< Flag for geometric vs SI units */

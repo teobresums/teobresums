@@ -745,7 +745,7 @@ double eob_flx_Fr_ecc_next(double r, double prstar, double pphi, double prsdot, 
 
 /**
   * Function: eob_flx_Fr_ecc_impqc_full
-  * -----------------------------
+  * -----------------------------------
   *   Radial flux calculation for eccentric systems
   *   Fixing a typo in the previous version of the code, plus full expression in BD gauge 
   * 
@@ -795,7 +795,7 @@ double eob_flx_Fr_ecc_impqc_full(double r, double prstar, double pphi, double pr
 
   /* 1PN */
   double f1;
-  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_1PN)
+  if (EOBPars->use_Fr_order >= USE_FR_ORDER_1PN)
     f1 = (-1.5178571428571428 + 2.288095238095238 * nu) * prstar2 
       + (1.1648809523809525 - 1.6214285714285714 * nu) / r 
       + (-1.3454241071428572 + 0.8674107142857143 * nu) * prstar4 * r 
@@ -813,7 +813,7 @@ double eob_flx_Fr_ecc_impqc_full(double r, double prstar, double pphi, double pr
 
   /* 1.5PN */
   double f15;
-  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_15PN)
+  if (EOBPars->use_Fr_order >= USE_FR_ORDER_15PN)
     f15 = (1.3625 * prstar2 - 1.325 / r + 0.9334375 * prstar4 * r  
 	   + prsdot * (-1.59375 * r + 1.3263020833333334 * prstar2 * r2 + 0.46173177083333333 * prstar4 * r3) 
 	   + prsdot2 * (0.371875 * r3 - 0.4298177083333333 * prstar2 * r4) 
@@ -824,7 +824,7 @@ double eob_flx_Fr_ecc_impqc_full(double r, double prstar, double pphi, double pr
 
   /* 2PN */
   double f2;
-  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_2PN)
+  if (EOBPars->use_Fr_order >= USE_FR_ORDER_2PN)
     f2 = (-6.483223497732427 - 4.3551321570294785 * nu + 0.5247236394557823 * nu2) * prstar4 
       + (-5.053331483056185 + 2.3483985260770974 * nu + 1.3446428571428573 * nu2) / r2 
       + (-16.105473523321365 + 7.908641581632653 * nu - 6.336968537414966 * nu2) * prstar2 / r 
@@ -841,7 +841,7 @@ double eob_flx_Fr_ecc_impqc_full(double r, double prstar, double pphi, double pr
     f2 = 0.0;
 
   double f25;
-  if ((prstar != 0) && (EOBPars->flux_nc_order >= FLUX_NC_ORDER_25PN)) {
+  if ((prstar != 0) && (EOBPars->use_Fr_order >= USE_FR_ORDER_25PN)) {
     /* 2.5PN: logarithmic contribution */
     double f25log = (0.7071428571428572 - 1.6714285714285715 * nu) / r3
       + (-3.367689732142857 - 2.9773995535714284 * nu) * prstar6
@@ -893,7 +893,7 @@ double eob_flx_Fr_ecc_impqc_full(double r, double prstar, double pphi, double pr
     f25 = 0.0;
   
   double f3;
-  if ((prstar != 0) && (EOBPars->flux_nc_order >= FLUX_NC_ORDER_3PN)) {
+  if ((prstar != 0) && (EOBPars->use_Fr_order >= USE_FR_ORDER_3PN)) {
     /* 3PN: rational contribution */
     double f3r = (-66.80850356556769 - 76.28681518464018 * nu + 4.444192080241187 * nu2 + 1.9269074675324676 * nu3) / r3
       + (-101.79818896054712 + 449.3471327189581 * nu - 75.15908409517306 * nu2 + 5.782592614065829 * nu3) * prstar2 / r2
@@ -968,11 +968,11 @@ double eob_flx_Fr_ecc_impqc_full(double r, double prstar, double pphi, double pr
     double a5 = f25/f0;
     double a6 = f3/f0;
     hatf_prstar = (1.0 - a2 - a3);
-    if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_2PN)
+    if (EOBPars->use_Fr_order >= USE_FR_ORDER_2PN)
       hatf_prstar += (a2*a2 - a4);
-    if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_25PN)
+    if (EOBPars->use_Fr_order >= USE_FR_ORDER_25PN)
       hatf_prstar += (-a5+ 2*a2*a3);
-    if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_3PN)
+    if (EOBPars->use_Fr_order >= USE_FR_ORDER_3PN)
       hatf_prstar += (-a2*a2*a2 + a3*a3 + 2.*a2*a4 - a6);
     hatf_prstar = f0/hatf_prstar;
   }
