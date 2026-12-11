@@ -338,7 +338,63 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
 
   /* Saving initial radius */
   EOBPars->r0 = r0;
-  
+
+  /* PA->ODE handover near the LSO: PA step MIN(dr, 0.12 Delta_r_P^(5/8)) down to rLSO + 8 Delta_r_P (zone 1),
+     then Delta_r_P/8 (zone 2). User's rmin, dr restored after the PA; standard range on failure. */
+  int lso_active = 0, lso_zone2_size = 0;
+  double lso_zone2_dr = 0., lso_zone1_end = 0., rLSO = 0., DrP = 0.;
+  const double pa_rmin_save = EOBPars->postadiabatic_dynamics_rmin;
+  const double pa_dr_save   = EOBPars->postadiabatic_dynamics_dr;
+  if (use_postadiab_dyn && EOBPars->postadiabatic_dynamics_lso) {
+    double pphiLSO;
+    if (use_spins == MODE_SPINS_GENERIC || EOBPars->chi1 != 0. || EOBPars->chi2 != 0.) {
+      PRWARN("postadiabatic_dynamics_lso: nonspinning only; standard PA range used.");
+    } else if (EOBPars->postadiabatic_dynamics_lso_xL >= 0.) {
+      PRWARN("postadiabatic_dynamics_lso_xL must be negative; standard PA range used.");
+    } else if (eob_postadiab_lso_transition(dyn, &rLSO, &pphiLSO, &DrP) != OK) {
+      PRWARN("postadiabatic_dynamics_lso: LSO transition not found; standard PA range used.");
+    } else {
+      const double r_sw     = rLSO + sqrt(-EOBPars->postadiabatic_dynamics_lso_xL/6.)*DrP;
+      const double dr_inner = DrP/8.;
+      const double dr_bulk  = MIN(EOBPars->postadiabatic_dynamics_dr, 0.12*pow(DrP, 0.625));
+      const double r_zone   = rLSO + 8.*DrP;
+      /* steps x (1 - 1e-12): each grid includes its end radius */
+      if (dr_inner < 0.5*dr_bulk && r0 > r_zone + POSTADIABATIC_NSTEP_MIN*dr_bulk) {
+        const int sz1    = (int) ceil((r0 - r_zone)/dr_bulk) + 1;
+        const double dr1 = (r0 - r_zone)/(sz1 - 1)*(1. - 1e-12);
+        lso_zone1_end    = r0 - (sz1 - 1)*dr1;
+        const int sz2    = (int) ceil((lso_zone1_end - r_sw)/dr_inner) + 1;
+        if (sz2 >= POSTADIABATIC_NSTEP_MIN) {
+          EOBPars->postadiabatic_dynamics_rmin = r_zone;
+          EOBPars->postadiabatic_dynamics_dr   = dr1;
+          lso_zone2_size = sz2;
+          lso_zone2_dr   = (lso_zone1_end - r_sw)/(sz2 - 1)*(1. - 1e-12);
+          lso_active     = 1;
+        }
+      }
+      if (!lso_active) {
+        /* one zone at the finer step */
+        const double dr0 = MIN(dr_bulk, dr_inner);
+        if (r0 > r_sw + POSTADIABATIC_NSTEP_MIN*dr0) {
+          const int sz = (int) ceil((r0 - r_sw)/dr0) + 1;
+          EOBPars->postadiabatic_dynamics_rmin = r_sw;
+          EOBPars->postadiabatic_dynamics_dr   = (r0 - r_sw)/(sz - 1)*(1. - 1e-12);
+          lso_active = 1;
+        } else {
+          PRWARN("postadiabatic_dynamics_lso: initial radius too close to the handover; standard PA range used.");
+        }
+      }
+      if (lso_active && VERBOSE) {
+        PRSECTN("PA->ODE handover near the LSO");
+        PRFORMd("lso_rLSO", rLSO);
+        PRFORMd("lso_pphiLSO", pphiLSO);
+        PRFORMd("lso_Delta_r_P", DrP);
+        PRFORMd("lso_r_switch", r_sw);
+        PRFORMi("lso_zone2_size", lso_zone2_size);
+      }
+    }
+  }
+
   const int chunk = EOBPars->size;
   int size = chunk; /* note: size can vary */
 
@@ -352,7 +408,15 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     if (r0 <= rmin || size - 1 < POSTADIABATIC_NSTEP_MIN) {
       size = chunk;
       use_postadiab_dyn = 0;
+      lso_zone2_size = 0;
+      if (lso_active) {
+        EOBPars->postadiabatic_dynamics_rmin = pa_rmin_save;
+        EOBPars->postadiabatic_dynamics_dr   = pa_dr_save;
+        lso_active = 0;
+      }
     }
+    /* zone 2 adds its points but the first, shared with zone 1 */
+    if (lso_zone2_size > 0) size += lso_zone2_size - 1;
     EOBPars->size = size;
   }
 
@@ -370,6 +434,17 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   Dynamics_push (&dyn, size); 
   Waveform_lm_alloc (&hlm, size, "hlm", EOBPars->use_mode_lm,EOBPars->use_mode_lm_size); 
   Waveform_lm_t_alloc (&hlm_t); 
+
+  /* With the cache on (Dali + NQC), store the quantities the waveform needs during the
+     dynamics and compute the waveform only afterwards, when the sigmoid is applied.
+     Avoids evaluating the r.h.s. twice. Off when the spins are reprojected, where chi1, chi2 evolve.
+     The quantities are stored only if the dynamics uses the r.h.s. of the sigmoid pass (not for quasi-circular LMR) */
+  const int use_wav_scalar_cache = (EOBPars->model == MODEL_DALI) &&
+    (EOBPars->nqc_coefs_hlm != NQC_HLM_NONE) && !(use_spins == MODE_SPINS_GENERIC && EOBPars->project_spins);
+  if (use_wav_scalar_cache && p_eob_dyn_rhs == &eob_dyn_rhs_ecc) {
+    for (int v = 0; v < EOB_WAVC_NVARS; v++)
+      dyn->wavc[v] = malloc(size * sizeof(double));
+  }
 
   /* Integrate spin dynamics before EOB dyn if projecting */
   if (use_spins == MODE_SPINS_GENERIC && EOBPars->project_spins) {
@@ -486,7 +561,40 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     }
 
     /* Calculate dynamics */
-    eob_dyn_Npostadiabatic(dyn, r0, spindyn); 
+    if (lso_zone2_size > 0) {
+      /* zone 1 on the leading part of the arrays, zone 2 on a scratch Dynamics appended with continuous t, phi */
+      const int sz1 = size - lso_zone2_size + 1;
+      dyn->size = sz1;
+      eob_dyn_Npostadiabatic(dyn, r0, spindyn);
+
+      Dynamics *dynz = NULL;
+      Dynamics_alloc(&dynz, lso_zone2_size, "dyn_lso_zone");
+      Dynamics_set_params(dynz);
+      dynz->size  = lso_zone2_size;
+      dynz->spins = spindyn;
+      EOBPars->postadiabatic_dynamics_dr = lso_zone2_dr;
+      EOBPars->size = lso_zone2_size;
+      eob_dyn_Npostadiabatic(dynz, lso_zone1_end, spindyn);
+      EOBPars->size = size;
+
+      const double t_off   = dyn->time[sz1-1];
+      const double phi_off = dyn->data[EOB_PHI][sz1-1];
+      for (int i = 1; i < lso_zone2_size; i++) {
+        dyn->time[sz1-1+i] = t_off + dynz->time[i];
+        for (int v = 0; v < EOB_DYNAMICS_NVARS; v++)
+          dyn->data[v][sz1-1+i] = dynz->data[v][i];
+        dyn->data[EOB_PHI][sz1-1+i] += phi_off;
+      }
+      dyn->size = size;
+      dyn->t = dyn->time[size-1];
+      Dynamics_free(dynz);
+    } else {
+      eob_dyn_Npostadiabatic(dyn, r0, spindyn);
+    }
+    if (lso_active) {
+      EOBPars->postadiabatic_dynamics_rmin = pa_rmin_save;
+      EOBPars->postadiabatic_dynamics_dr   = pa_dr_save;
+    }
 
     /* Calculate waveform */
     for (int i = 0; i < size; i++) 
@@ -509,11 +617,26 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       }
       
       p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn); 
-      eob_wav_hlm(dyn, hlm_t);      
-      for (int k = 0; k < KMAX; k++) {
-        if((hlm->kmask[k])){
-	  hlm->ampli[k][i] = hlm_t->ampli[k];
-	  hlm->phase[k][i] = hlm_t->phase[k]; 
+      if (dyn->wavc[0]) {
+        dyn->wavc[WAVC_H][i]         = dyn->H;
+        dyn->wavc[WAVC_HEFF][i]      = dyn->Heff;
+        dyn->wavc[WAVC_JHAT][i]      = dyn->jhat;
+        dyn->wavc[WAVC_ROMEGA][i]    = dyn->r_omega;
+        dyn->wavc[WAVC_OMG][i]       = dyn->Omg;
+        dyn->wavc[WAVC_DDOTR][i]     = dyn->ddotr;
+        dyn->wavc[WAVC_RDOT][i]      = dyn->rdot;
+        dyn->wavc[WAVC_R2DOT][i]     = dyn->r2dot;
+        dyn->wavc[WAVC_R3DOT][i]     = dyn->r3dot;
+        dyn->wavc[WAVC_OMEGADOT][i]  = dyn->Omegadot;
+        dyn->wavc[WAVC_OMEGA2DOT][i] = dyn->Omega2dot;
+      }
+      if (!use_wav_scalar_cache) {
+        eob_wav_hlm(dyn, hlm_t);
+        for (int k = 0; k < KMAX; k++) {
+          if((hlm->kmask[k])){
+            hlm->ampli[k][i] = hlm_t->ampli[k];
+            hlm->phase[k][i] = hlm_t->phase[k];
+          }
         }
       }
 
@@ -627,6 +750,20 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     dyn->store = dyn->noflx = 1;
     p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn); 
     dyn->store = dyn->noflx = 0;
+    if (dyn->wavc[0] && store_dynamics) {
+      /* the loop does not store i = 0 */
+      dyn->wavc[WAVC_H][0]         = dyn->H;
+      dyn->wavc[WAVC_HEFF][0]      = dyn->Heff;
+      dyn->wavc[WAVC_JHAT][0]      = dyn->jhat;
+      dyn->wavc[WAVC_ROMEGA][0]    = dyn->r_omega;
+      dyn->wavc[WAVC_OMG][0]       = dyn->Omg;
+      dyn->wavc[WAVC_DDOTR][0]     = dyn->ddotr;
+      dyn->wavc[WAVC_RDOT][0]      = dyn->rdot;
+      dyn->wavc[WAVC_R2DOT][0]     = dyn->r2dot;
+      dyn->wavc[WAVC_R3DOT][0]     = dyn->r3dot;
+      dyn->wavc[WAVC_OMEGADOT][0]  = dyn->Omegadot;
+      dyn->wavc[WAVC_OMEGA2DOT][0] = dyn->Omega2dot;
+    }
     eob_wav_hlm(dyn, hlm_t); 
     
     /* Append waveform to arrays */
@@ -756,7 +893,12 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     dyn->store = dyn->noflx = 1;
     p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn); 
     dyn->store = dyn->noflx = 0;
-    eob_wav_hlm(dyn, hlm_t); 
+    if (use_wav_scalar_cache) {
+      /* store t, full wvf after the dynamics */
+      hlm_t->time = dyn->t;
+    } else {
+      eob_wav_hlm(dyn, hlm_t);
+    }
 
     if (use_spins) {
       dyn->MOmg = dyn->Omg_orb;
@@ -856,6 +998,19 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       dyn->data[EOB_PRSTAR][iter] = dyn->prstar;
       dyn->data[EOB_OMGORB][iter] = dyn->Omg_orb;
       dyn->data[EOB_E0][iter] 	  = dyn->E;
+      if (dyn->wavc[0]) {
+        dyn->wavc[WAVC_H][iter]         = dyn->H;
+        dyn->wavc[WAVC_HEFF][iter]      = dyn->Heff;
+        dyn->wavc[WAVC_JHAT][iter]      = dyn->jhat;
+        dyn->wavc[WAVC_ROMEGA][iter]    = dyn->r_omega;
+        dyn->wavc[WAVC_OMG][iter]       = dyn->Omg;
+        dyn->wavc[WAVC_DDOTR][iter]     = dyn->ddotr;
+        dyn->wavc[WAVC_RDOT][iter]      = dyn->rdot;
+        dyn->wavc[WAVC_R2DOT][iter]     = dyn->r2dot;
+        dyn->wavc[WAVC_R3DOT][iter]     = dyn->r3dot;
+        dyn->wavc[WAVC_OMEGADOT][iter]  = dyn->Omegadot;
+        dyn->wavc[WAVC_OMEGA2DOT][iter] = dyn->Omega2dot;
+      }
     }
 
     /* Stop integration if reached max time */    
@@ -936,6 +1091,13 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   Waveform_lm_push (&hlm, size);
   Dynamics_push (&dyn, size);
 
+  if (lso_active && pasize > 0) {
+    const double wig = eob_postadiab_lso_wiggle(dyn, rLSO, DrP, pasize-1);
+    if (VERBOSE) PRFORMd("lso_wiggle", wig);
+    if (wig > EOBPars->postadiabatic_dynamics_lso_tol)
+      PRWARN("postadiabatic_dynamics_lso: wiggle after the handover above postadiabatic_dynamics_lso_tol.");
+  }
+
   /* Find peak of Omega */
   int index_pk = dyn->size-1;
   double Omega_pk = dyn->data[EOB_OMGORB][index_pk];
@@ -959,6 +1121,33 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
   dyn->tOmg_pk = tOmg_pk;
   
  END_ODE_EVOLUTION:;
+
+  /* cache skipped wf computation; compute here for systems that either (i) did not merge
+     or (ii) do not have NQCs/mrg-rd attachment */
+  if (use_wav_scalar_cache && store_dynamics &&
+      (EOBPars->binary == BINARY_BNS || dyn->data[EOB_RAD][size-1] >= 3.)) {
+    for (int i = 0; i < size; i++) {
+      dyn->t = dyn->time[i];
+      if (dyn->wavc[0]) {
+        wavc_load(dyn, i);
+      } else {
+        dyn->y[EOB_EVOLVE_PHI]    = dyn->data[EOB_PHI][i];
+        dyn->y[EOB_EVOLVE_RAD]    = dyn->data[EOB_RAD][i];
+        dyn->y[EOB_EVOLVE_PPHI]   = dyn->data[EOB_PPHI][i];
+        dyn->y[EOB_EVOLVE_PRSTAR] = dyn->data[EOB_PRSTAR][i];
+        dyn->store = dyn->noflx = 1;
+        p_eob_dyn_rhs(dyn->t, dyn->y, dyn->dy, dyn);
+        dyn->store = dyn->noflx = 0;
+      }
+      eob_wav_hlm(dyn, hlm_t);
+      for (int k = 0; k < KMAX; k++) {
+        if (hlm->kmask[k]) {
+          hlm->ampli[k][i] = hlm_t->ampli[k];
+          hlm->phase[k][i] = hlm_t->phase[k];
+        }
+      }
+    }
+  }
  
   /* Unwrap phase for higher modes */
   if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (EOBPars->use_flm == USEFLM_22PN) || (ecc != 0.)) {
@@ -1005,16 +1194,28 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     
     /* Over-writing waveform in the eccentric case - adding sigmoid */
     if ((EOBPars->nqc_coefs_hlm != NQC_HLM_NONE) && (EOBPars->model == MODEL_DALI)) {
-   
-      for (int i = 0; i < size; i++) {
+
+      /* inspiral (r > 12) on radial nodes, per sample near merger */
+      int istart = 0;
+      if (EOBPars->hlm_inspiral_nodes) {
+        int iend = 0;
+        while (iend < size && dyn->data[EOB_RAD][iend] > 12.) iend++;
+        if (iend >= 4 && eob_wav_hlm_inspiral_nodes(dyn, hlm, iend) == OK) istart = iend;
+      }
+
+      for (int i = istart; i < size; i++) {
         dyn->store = 1;
         dyn->t = dyn->time[i];
         dyn->y[EOB_EVOLVE_PHI]    = dyn->data[EOB_PHI][i];
         dyn->y[EOB_EVOLVE_RAD]    = dyn->data[EOB_RAD][i];
         dyn->y[EOB_EVOLVE_PPHI]   = dyn->data[EOB_PPHI][i];
         dyn->y[EOB_EVOLVE_PRSTAR] = dyn->data[EOB_PRSTAR][i];
-        eob_dyn_rhs_ecc(dyn->t, dyn->y, dyn->dy, dyn);
-      
+        if (dyn->wavc[0]) {
+          wavc_load(dyn, i);   /* stored r.h.s. quantities */
+        } else {
+          eob_dyn_rhs_ecc(dyn->t, dyn->y, dyn->dy, dyn);
+        }
+
         eob_wav_hlm_ecc_sigmoid(dyn, hlm_t);
         for (int k = 0; k < KMAX; k++) {
           if((hlm->kmask[k])){

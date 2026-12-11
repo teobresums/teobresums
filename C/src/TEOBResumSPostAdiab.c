@@ -7,6 +7,7 @@
  */
 #include <string.h>
 #include "TEOBResumS.h"
+#include <gsl/gsl_multifit.h>
 
 #define nv (25) /* temp arrays */
 
@@ -518,4 +519,151 @@ int eob_dyn_Npostadiabatic(Dynamics *dyn, const double r0, DynamicsSpin *spin)
   }
 
   return OK;
+}
+
+/**
+ * Function: eob_postadiab_lso_transition
+ * --------------------------------------
+ *   LSO (rLSO, pphiLSO) and width Delta_r_P of the transition region, for the PA->ODE handover at
+ *   r = rLSO + sqrt(-x_L/6) Delta_r_P:
+ *   A_P = -(1/2) d(rdot)/dprstar d2(prstardot)/dr2,  B_P = -d(rdot)/dprstar d(prstardot)/dpphi Fphi,
+ *   Delta_r_P = 6^(3/5) A_P^(-3/5) B_P^(2/5).
+ *   d^3 Heff/dr^3 by a stencil, the rest analytic. Nonspinning, quasi-circular.
+ *   Ref.: Eq. (6) of arXiv:2611.32840; Buonanno & Damour, PRD 62, 064015 (2000); Ori & Thorne, PRD 62, 124022 (2000).
+ *
+ *   @param[in]  dyn       : Dynamics structure
+ *   @param[out] rLSO      : LSO radius
+ *   @param[out] pphiLSO   : LSO angular momentum
+ *   @param[out] Delta_r_P : width of the transition region
+ *
+ *   @return OK, or ERROR_ROOTFINDER
+*/
+int eob_postadiab_lso_transition(Dynamics *dyn, double *rLSO, double *pphiLSO, double *Delta_r_P)
+{
+  const double nu = EOBPars->nu;
+  double A, B, dA, d2A, dB, Q, dQ, dQ_dprstar, ddQ_drdprstar, d2Q_dprstar2, pl_hold;
+
+  *rLSO = *pphiLSO = *Delta_r_P = 0.;
+  double r;
+  if (eob_dyn_adiabLSO(dyn, &r) != ROOT_ERRORS_NO) return ERROR_ROOTFINDER;
+  const double j  = eob_dyn_circ_j0(r, dyn);
+  const double j2 = SQ(j);
+
+  /* d^3 W/dr^3, W = A (1 + j^2 u^2) = Heff^2 at prstar = 0: stencil of the analytic d^2 W/dr^2 */
+  const double h = 2e-3;
+  const double wst[4] = {1., -8., 8., -1.};
+  double d3W = 0.;
+  for (int k = 0; k < 4; k++) {
+    const double rk = r + (k < 2 ? k - 2 : k - 1)*h;
+    const double uk = 1./rk;
+    eob_metric(rk, 0., dyn, &A, &B, &dA, &d2A, &dB, &pl_hold, &Q, &dQ, &dQ_dprstar, &pl_hold, &ddQ_drdprstar, &d2Q_dprstar2, &pl_hold, &pl_hold, &pl_hold);
+    d3W += wst[k]*(d2A*(1. + j2*uk*uk) - 4.*dA*j2*uk*uk*uk + 6.*A*j2*uk*uk*uk*uk);
+  }
+  d3W /= 12.*h;
+
+  /* Analytic quantities at the LSO */
+  eob_metric(r, 0., dyn, &A, &B, &dA, &d2A, &dB, &pl_hold, &Q, &dQ, &dQ_dprstar, &pl_hold, &ddQ_drdprstar, &d2Q_dprstar2, &pl_hold, &pl_hold, &pl_hold);
+  const double u        = 1./r;
+  const double Heff     = sqrt(A*(1. + j2*u*u));
+  const double E        = sqrt(1. + 2.*nu*(Heff - 1.));
+  const double sqrtAbyB = sqrt(A/B);
+  const double drdot_dprstar    = sqrtAbyB*(1. + 0.5*A*d2Q_dprstar2)/(Heff*E);
+  const double d2prstardot_dr2  = -sqrtAbyB*d3W/(2.*Heff*E);
+  const double dprstardot_dpphi = -sqrtAbyB*j*(dA*u*u - 2.*A*u*u*u)/(Heff*E);
+
+  /* Flux at the LSO, from the r.h.s. */
+  double y[EOB_EVOLVE_NVARS], dy[EOB_EVOLVE_NVARS];
+  const int store_save = dyn->store, noflx_save = dyn->noflx;
+  const bool stop_save = dyn->ode_stop;
+  y[EOB_EVOLVE_RAD]    = r;
+  y[EOB_EVOLVE_PHI]    = 0.;
+  y[EOB_EVOLVE_PRSTAR] = 0.;
+  y[EOB_EVOLVE_PPHI]   = j;
+  dyn->store = dyn->noflx = 0;
+  p_eob_dyn_rhs(0., y, dy, dyn);
+  dyn->store = store_save; dyn->noflx = noflx_save; dyn->ode_stop = stop_save;
+  const double Fphi = dy[EOB_EVOLVE_PPHI];
+
+  const double A_P = -0.5*drdot_dprstar*d2prstardot_dr2;
+  const double B_P = -drdot_dprstar*dprstardot_dpphi*Fphi;
+  if (!(A_P > 0.) || !(B_P > 0.)) return ERROR_ROOTFINDER;
+
+  /* The transition scaling needs |Fphi| t_P / pphiLSO ~ nu^(4/5) small */
+  const double t_P = pow(6./(A_P*B_P), 0.2);
+  if (fabs(Fphi)*t_P/j > 0.1) return ERROR_ROOTFINDER;
+
+  *rLSO      = r;
+  *pphiLSO   = j;
+  *Delta_r_P = pow(6., 0.6)*pow(A_P, -0.6)*pow(B_P, 0.4);
+  return OK;
+}
+
+/**
+ * Function: eob_postadiab_lso_wiggle
+ * ----------------------------------
+ *   Epicyclic wiggle after the PA->ODE handover: r(t) over 3 epicyclic periods after the switch is fitted with
+ *   {1, t, sqrt(tLSO - t)}; returns rms(residual)/Delta_r_P.
+ *
+ *   @param[in] dyn       : Dynamics with the stored dynamics
+ *   @param[in] rLSO      : LSO radius
+ *   @param[in] Delta_r_P : width of the transition region
+ *   @param[in] i_sw      : index of the last PA sample
+ *
+ *   @return scaled rms, or -1 if it cannot be formed
+*/
+double eob_postadiab_lso_wiggle(Dynamics *dyn, double rLSO, double Delta_r_P, int i_sw)
+{
+  if (i_sw < 0 || i_sw >= dyn->size - 1) return -1.;
+  const double nu   = EOBPars->nu;
+  const double t_sw = dyn->time[i_sw];
+  const double r    = dyn->data[EOB_RAD][i_sw];
+  const double j2   = SQ(dyn->data[EOB_PPHI][i_sw]);
+
+  /* omega_r^2 = -d(rdot)/dprstar d(prstardot)/dr at prstar = 0, analytic */
+  double A, B, dA, d2A, dB, Q, dQ, dQ_dprstar, ddQ_drdprstar, d2Q_dprstar2, pl_hold;
+  eob_metric(r, 0., dyn, &A, &B, &dA, &d2A, &dB, &pl_hold, &Q, &dQ, &dQ_dprstar, &pl_hold, &ddQ_drdprstar, &d2Q_dprstar2, &pl_hold, &pl_hold, &pl_hold);
+  const double u    = 1./r;
+  const double W    = A*(1. + j2*u*u);
+  const double dW   = dA*(1. + j2*u*u) - 2.*A*j2*u*u*u;
+  const double d2W  = d2A*(1. + j2*u*u) - 4.*dA*j2*u*u*u + 6.*A*j2*u*u*u*u;
+  const double Heff = sqrt(W);
+  const double E    = sqrt(1. + 2.*nu*(Heff - 1.));
+  const double sqrtAbyB = sqrt(A/B);
+  const double dHeff    = 0.5*dW/Heff;
+  const double d2Heff   = 0.5*d2W/Heff - 0.25*dW*dW/(W*Heff);
+  const double dprstardot_dr = -sqrtAbyB*(0.5*(dA/A - dB/B)*dHeff + d2Heff - nu*dHeff*dHeff/(E*E))/E;
+  const double w2 = -sqrtAbyB*(1. + 0.5*A*d2Q_dprstar2)/(Heff*E)*dprstardot_dr;
+  if (!(w2 > 0.)) return -1.;
+  const double Twin = 3.*TwoPi/sqrt(w2);
+
+  int n = 0;
+  while (i_sw + n < dyn->size && dyn->time[i_sw + n] <= t_sw + Twin) n++;
+  if (n < 12) return -1.;
+
+  /* tLSO: first crossing of rLSO, beyond the window */
+  int k = i_sw;
+  while (k < dyn->size && dyn->data[EOB_RAD][k] > rLSO) k++;
+  if (k >= dyn->size || k == i_sw) return -1.;
+  const double f    = (dyn->data[EOB_RAD][k-1] - rLSO)/(dyn->data[EOB_RAD][k-1] - dyn->data[EOB_RAD][k]);
+  const double tLSO = dyn->time[k-1] + f*(dyn->time[k] - dyn->time[k-1]);
+  if (tLSO <= t_sw + Twin) return -1.;
+
+  gsl_matrix *X = gsl_matrix_alloc(n, 3);
+  gsl_vector *y = gsl_vector_alloc(n);
+  gsl_vector *c = gsl_vector_alloc(3);
+  gsl_matrix *cov = gsl_matrix_alloc(3, 3);
+  gsl_multifit_linear_workspace *ws = gsl_multifit_linear_alloc(n, 3);
+  for (int i = 0; i < n; i++) {
+    const double t = dyn->time[i_sw + i];
+    gsl_matrix_set(X, i, 0, 1.);
+    gsl_matrix_set(X, i, 1, 2.*(t - t_sw)/Twin - 1.);
+    gsl_matrix_set(X, i, 2, sqrt((tLSO - t)/Twin));
+    gsl_vector_set(y, i, dyn->data[EOB_RAD][i_sw + i]);
+  }
+  double chisq;
+  const int status = gsl_multifit_linear(X, y, c, cov, &chisq, ws);
+  gsl_multifit_linear_free(ws);
+  gsl_matrix_free(X); gsl_vector_free(y); gsl_vector_free(c); gsl_matrix_free(cov);
+  if (status) return -1.;
+  return sqrt(chisq/n)/Delta_r_P;
 }

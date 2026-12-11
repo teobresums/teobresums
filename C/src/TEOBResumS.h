@@ -213,6 +213,22 @@ enum{
 };
 static const char* eob_var[] = {"r","phi","Pphi","MOmega","ddor","Prstar","MOmega_orb","E"};
 
+/** r.h.s. quantities stored for the wvf, see Dynamics.wavc */
+enum{
+  WAVC_H,
+  WAVC_HEFF,
+  WAVC_JHAT,
+  WAVC_ROMEGA,
+  WAVC_OMG,
+  WAVC_DDOTR,
+  WAVC_RDOT,
+  WAVC_R2DOT,
+  WAVC_R3DOT,
+  WAVC_OMEGADOT,
+  WAVC_OMEGA2DOT,
+  EOB_WAVC_NVARS
+};
+
 #define KMAX (35) /** Multipolar linear index, max value */
 #define KMAX_FLX (54) /** Multipolar linear index in the flux, max value (l <= 10, 22PN flm) */
 #define NFLX_L11_13 (9) /** Flux-only multipoles l = 11, 12, 13, m = l-2, l-1, l */
@@ -635,6 +651,9 @@ typedef struct tagDynamics
   int ode_timestep;             /**< ODE timestep type */
   bool ode_stop, ode_stop_MOmgpeak, ode_stop_radius;  /**< flag to stop ode, stop after Omgpeak, stop after radius */
 
+  /* r.h.s. quantities per step for the wvf, allocated only with the cache (Dali + NQC) */
+  double *wavc[EOB_WAVC_NVARS];
+
   /* arrays */
   int size;
   double *time;                        /**< time array */
@@ -754,6 +773,13 @@ typedef struct tagEOBParameters
   int postadiabatic_dynamics_size;                      /**< Size of PA arrays */
   double postadiabatic_dynamics_dr;                     /**< Radial step for PA */
   double postadiabatic_dynamics_rmin;                   /**< Minimum radius to reach for PA (default=14)*/
+  int postadiabatic_dynamics_lso;                       /**< End PA at rLSO + sqrt(-x_L/6) Delta_r_P instead of rmin, nonspinning */
+  double postadiabatic_dynamics_lso_xL;                 /**< Handover depth x_L < 0 in the scaled transition time (default -8) */
+  double postadiabatic_dynamics_lso_tol;                /**< Warn if the wiggle after the handover exceeds this (default 1e-3) */
+
+  /* inspiral multipoles on radial nodes */
+  int hlm_inspiral_nodes;                               /**< Inspiral multipoles (r > 12) on radial nodes + splines */
+  double hlm_inspiral_nodes_dr;                         /**< Node spacing in r for hlm_inspiral_nodes */
 
   /* spin dynamics */
   int spin_dyn_size;                                    /**< Size of spin dynamics arrays */
@@ -873,6 +899,13 @@ void vect_cross3(double *a, double *b, double *c);
 void vect_rotate(int axis, double angle, double *vx_p, double *vy_p, double *vz_p);
 void vect_rotate3(int axis, double angle, double *v);
 void interp_spline(double *t, double *y, int n, double *ti, int ni, double *yi);
+int cspline_grid_setup(const double *t, int n, double *h, double *l, double *mu);
+int find_intervals_sorted(const double *t, int n, const double *ti, int ni, int *idx);
+void interp_cspline_shared_grid(const double *t, const double *y, int n,
+                                const double *ti, const int *idx, int ni,
+                                const double *h, const double *l, const double *mu,
+                                double *b, double *c, double *d,
+                                double *alpha, double *z, double *yi);
 void interp_spline_checklim(double *t, double *y, int n, double *ti, int ni, double *yi);
 void interp_spline_omp(double *t, double *y, int n, double *ti, int ni, double *yi);
 int find_point_bisection(double x, int n, double *xp, int o);
@@ -1105,6 +1138,8 @@ void eob_spin_dyn_Sproj_interp(DynamicsSpin *dyn, double time,
 
 /* TEOBResumSPostAdiabatic.c */
 int eob_dyn_Npostadiabatic(Dynamics *dyn, double r0, DynamicsSpin *spin);
+int eob_postadiab_lso_transition(Dynamics *dyn, double *rLSO, double *pphiLSO, double *Delta_r_P);
+double eob_postadiab_lso_wiggle(Dynamics *dyn, double rLSO, double Delta_r_P, int i_sw);
 
 /* TEOBResumSInitialCondition.c */
 extern int (*eob_dyn_ic)(); /* defined in TEOBResumSPars.c*/
@@ -1186,6 +1221,8 @@ extern void (*eob_wav_hlm)(); /* defined in TEOBResumSPars.c */
 void eob_wav_hlm_circ(Dynamics *dyn, Waveform_lm_t *hlm);
 void eob_wav_hlm_ecc(Dynamics *dyn, Waveform_lm_t *hlm);
 void eob_wav_hlm_ecc_sigmoid(Dynamics *dyn, Waveform_lm_t *hlm);
+void wavc_load(Dynamics *dyn, int i);
+int eob_wav_hlm_inspiral_nodes(Dynamics *dyn, Waveform_lm *hlm, int iend);
 extern void (*eob_wav_deltalm)(); /* defined in TEOBResumSPars.c */
 void eob_wav_deltalm_v1(double Hreal,double Omega,double nu, double *dlm);
 void eob_wav_deltalm_HM(double Hreal,double Omega,double nu, double *dlm);
