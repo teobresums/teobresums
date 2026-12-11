@@ -338,7 +338,63 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
 
   /* Saving initial radius */
   EOBPars->r0 = r0;
-  
+
+  /* PA->ODE handover near the LSO: PA step MIN(dr, 0.12 Delta_r_P^(5/8)) down to rLSO + 8 Delta_r_P (zone 1),
+     then Delta_r_P/8 (zone 2). User's rmin, dr restored after the PA; standard range on failure. */
+  int lso_active = 0, lso_zone2_size = 0;
+  double lso_zone2_dr = 0., lso_zone1_end = 0.;
+  const double pa_rmin_save = EOBPars->postadiabatic_dynamics_rmin;
+  const double pa_dr_save   = EOBPars->postadiabatic_dynamics_dr;
+  if (use_postadiab_dyn && EOBPars->postadiabatic_dynamics_lso) {
+    double rLSO, pphiLSO, DrP;
+    if (use_spins == MODE_SPINS_GENERIC || EOBPars->chi1 != 0. || EOBPars->chi2 != 0.) {
+      PRWARN("postadiabatic_dynamics_lso: nonspinning only; standard PA range used.");
+    } else if (EOBPars->postadiabatic_dynamics_lso_xL >= 0.) {
+      PRWARN("postadiabatic_dynamics_lso_xL must be negative; standard PA range used.");
+    } else if (eob_postadiab_lso_transition(dyn, &rLSO, &pphiLSO, &DrP) != OK) {
+      PRWARN("postadiabatic_dynamics_lso: LSO transition not found; standard PA range used.");
+    } else {
+      const double r_sw     = rLSO + sqrt(-EOBPars->postadiabatic_dynamics_lso_xL/6.)*DrP;
+      const double dr_inner = DrP/8.;
+      const double dr_bulk  = MIN(EOBPars->postadiabatic_dynamics_dr, 0.12*pow(DrP, 0.625));
+      const double r_zone   = rLSO + 8.*DrP;
+      /* steps x (1 - 1e-12): each grid includes its end radius */
+      if (dr_inner < 0.5*dr_bulk && r0 > r_zone + POSTADIABATIC_NSTEP_MIN*dr_bulk) {
+        const int sz1    = (int) ceil((r0 - r_zone)/dr_bulk) + 1;
+        const double dr1 = (r0 - r_zone)/(sz1 - 1)*(1. - 1e-12);
+        lso_zone1_end    = r0 - (sz1 - 1)*dr1;
+        const int sz2    = (int) ceil((lso_zone1_end - r_sw)/dr_inner) + 1;
+        if (sz2 >= POSTADIABATIC_NSTEP_MIN) {
+          EOBPars->postadiabatic_dynamics_rmin = r_zone;
+          EOBPars->postadiabatic_dynamics_dr   = dr1;
+          lso_zone2_size = sz2;
+          lso_zone2_dr   = (lso_zone1_end - r_sw)/(sz2 - 1)*(1. - 1e-12);
+          lso_active     = 1;
+        }
+      }
+      if (!lso_active) {
+        /* one zone at the finer step */
+        const double dr0 = MIN(dr_bulk, dr_inner);
+        if (r0 > r_sw + POSTADIABATIC_NSTEP_MIN*dr0) {
+          const int sz = (int) ceil((r0 - r_sw)/dr0) + 1;
+          EOBPars->postadiabatic_dynamics_rmin = r_sw;
+          EOBPars->postadiabatic_dynamics_dr   = (r0 - r_sw)/(sz - 1)*(1. - 1e-12);
+          lso_active = 1;
+        } else {
+          PRWARN("postadiabatic_dynamics_lso: initial radius too close to the handover; standard PA range used.");
+        }
+      }
+      if (lso_active && VERBOSE) {
+        PRSECTN("PA->ODE handover near the LSO");
+        PRFORMd("lso_rLSO", rLSO);
+        PRFORMd("lso_pphiLSO", pphiLSO);
+        PRFORMd("lso_Delta_r_P", DrP);
+        PRFORMd("lso_r_switch", r_sw);
+        PRFORMi("lso_zone2_size", lso_zone2_size);
+      }
+    }
+  }
+
   const int chunk = EOBPars->size;
   int size = chunk; /* note: size can vary */
 
@@ -352,7 +408,15 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     if (r0 <= rmin || size - 1 < POSTADIABATIC_NSTEP_MIN) {
       size = chunk;
       use_postadiab_dyn = 0;
+      lso_zone2_size = 0;
+      if (lso_active) {
+        EOBPars->postadiabatic_dynamics_rmin = pa_rmin_save;
+        EOBPars->postadiabatic_dynamics_dr   = pa_dr_save;
+        lso_active = 0;
+      }
     }
+    /* zone 2 adds its points but the first, shared with zone 1 */
+    if (lso_zone2_size > 0) size += lso_zone2_size - 1;
     EOBPars->size = size;
   }
 
@@ -497,7 +561,40 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     }
 
     /* Calculate dynamics */
-    eob_dyn_Npostadiabatic(dyn, r0, spindyn); 
+    if (lso_zone2_size > 0) {
+      /* zone 1 on the leading part of the arrays, zone 2 on a scratch Dynamics appended with continuous t, phi */
+      const int sz1 = size - lso_zone2_size + 1;
+      dyn->size = sz1;
+      eob_dyn_Npostadiabatic(dyn, r0, spindyn);
+
+      Dynamics *dynz = NULL;
+      Dynamics_alloc(&dynz, lso_zone2_size, "dyn_lso_zone");
+      Dynamics_set_params(dynz);
+      dynz->size  = lso_zone2_size;
+      dynz->spins = spindyn;
+      EOBPars->postadiabatic_dynamics_dr = lso_zone2_dr;
+      EOBPars->size = lso_zone2_size;
+      eob_dyn_Npostadiabatic(dynz, lso_zone1_end, spindyn);
+      EOBPars->size = size;
+
+      const double t_off   = dyn->time[sz1-1];
+      const double phi_off = dyn->data[EOB_PHI][sz1-1];
+      for (int i = 1; i < lso_zone2_size; i++) {
+        dyn->time[sz1-1+i] = t_off + dynz->time[i];
+        for (int v = 0; v < EOB_DYNAMICS_NVARS; v++)
+          dyn->data[v][sz1-1+i] = dynz->data[v][i];
+        dyn->data[EOB_PHI][sz1-1+i] += phi_off;
+      }
+      dyn->size = size;
+      dyn->t = dyn->time[size-1];
+      Dynamics_free(dynz);
+    } else {
+      eob_dyn_Npostadiabatic(dyn, r0, spindyn);
+    }
+    if (lso_active) {
+      EOBPars->postadiabatic_dynamics_rmin = pa_rmin_save;
+      EOBPars->postadiabatic_dynamics_dr   = pa_dr_save;
+    }
 
     /* Calculate waveform */
     for (int i = 0; i < size; i++) 

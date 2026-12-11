@@ -245,6 +245,8 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
   eobp->postadiabatic_dynamics_rmin=14.; // minimum radius (end of PA dynamics)
   eobp->postadiabatic_dynamics_stop=0;   // stop after post-adiabatic dynamics 
   eobp->postadiabatic_dynamics_dr=0.1;            // PA step dr = 0.1 
+  eobp->postadiabatic_dynamics_lso=0;    // 1: end PA near the LSO (eob_postadiab_lso_transition)
+  eobp->postadiabatic_dynamics_lso_xL=-8.;
   eobp->hlm_inspiral_nodes=0;      // 0: per sample; 1: radial nodes + splines
   eobp->hlm_inspiral_nodes_dr=0.5;
 
@@ -2037,6 +2039,12 @@ if (STREQUAL(val, nqc_hlm_opt[eobp->nqc_coefs_hlm])) break;
   if (STREQUAL(key,"postadiabatic_dynamics_stop")) {
     eobp->postadiabatic_dynamics_stop = YESNO2INT(string_trim(val));
   }
+  if (STREQUAL(key,"postadiabatic_dynamics_lso")) {
+    eobp->postadiabatic_dynamics_lso = YESNO2INT(string_trim(val));
+  }
+  if (STREQUAL(key,"postadiabatic_dynamics_lso_xL")) {
+    eobp->postadiabatic_dynamics_lso_xL = par_get_d(val);
+  }
   if (STREQUAL(key,"hlm_inspiral_nodes")) {
     eobp->hlm_inspiral_nodes = YESNO2INT(string_trim(val));
   }
@@ -2417,6 +2425,8 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_rmin", eobp->postadiabatic_dynamics_rmin);
   fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_dr", eobp->postadiabatic_dynamics_dr);
   fprintf(f,"%s = \"%s\"\n", "postadiabatic_dynamics_stop", INT2YESNO(eobp->postadiabatic_dynamics_stop));
+  fprintf(f,"%s = \"%s\"\n", "postadiabatic_dynamics_lso", INT2YESNO(eobp->postadiabatic_dynamics_lso));
+  fprintf(f,"%s = %.16f\n" , "postadiabatic_dynamics_lso_xL", eobp->postadiabatic_dynamics_lso_xL);
   fprintf(f,"%s = \"%s\"\n", "hlm_inspiral_nodes", INT2YESNO(eobp->hlm_inspiral_nodes));
   fprintf(f,"%s = %.16f\n" , "hlm_inspiral_nodes_dr", eobp->hlm_inspiral_nodes_dr);
 

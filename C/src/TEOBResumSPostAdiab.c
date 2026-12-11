@@ -519,3 +519,80 @@ int eob_dyn_Npostadiabatic(Dynamics *dyn, const double r0, DynamicsSpin *spin)
 
   return OK;
 }
+
+/**
+ * Function: eob_postadiab_lso_transition
+ * --------------------------------------
+ *   LSO (rLSO, pphiLSO) and width Delta_r_P of the transition region, for the PA->ODE handover at
+ *   r = rLSO + sqrt(-x_L/6) Delta_r_P:
+ *   A_P = -(1/2) d(rdot)/dprstar d2(prstardot)/dr2,  B_P = -d(rdot)/dprstar d(prstardot)/dpphi Fphi,
+ *   Delta_r_P = 6^(3/5) A_P^(-3/5) B_P^(2/5).
+ *   d^3 Heff/dr^3 by a stencil, the rest analytic. Nonspinning, quasi-circular.
+ *   Ref.: Eq. (6) of arXiv:2611.32840; Buonanno & Damour, PRD 62, 064015 (2000); Ori & Thorne, PRD 62, 124022 (2000).
+ *
+ *   @param[in]  dyn       : Dynamics structure
+ *   @param[out] rLSO      : LSO radius
+ *   @param[out] pphiLSO   : LSO angular momentum
+ *   @param[out] Delta_r_P : width of the transition region
+ *
+ *   @return OK, or ERROR_ROOTFINDER
+*/
+int eob_postadiab_lso_transition(Dynamics *dyn, double *rLSO, double *pphiLSO, double *Delta_r_P)
+{
+  const double nu = EOBPars->nu;
+  double A, B, dA, d2A, dB, Q, dQ, dQ_dprstar, ddQ_drdprstar, d2Q_dprstar2, pl_hold;
+
+  *rLSO = *pphiLSO = *Delta_r_P = 0.;
+  double r;
+  if (eob_dyn_adiabLSO(dyn, &r) != ROOT_ERRORS_NO) return ERROR_ROOTFINDER;
+  const double j  = eob_dyn_circ_j0(r, dyn);
+  const double j2 = SQ(j);
+
+  /* d^3 W/dr^3, W = A (1 + j^2 u^2) = Heff^2 at prstar = 0: stencil of the analytic d^2 W/dr^2 */
+  const double h = 2e-3;
+  const double wst[4] = {1., -8., 8., -1.};
+  double d3W = 0.;
+  for (int k = 0; k < 4; k++) {
+    const double rk = r + (k < 2 ? k - 2 : k - 1)*h;
+    const double uk = 1./rk;
+    eob_metric(rk, 0., dyn, &A, &B, &dA, &d2A, &dB, &pl_hold, &Q, &dQ, &dQ_dprstar, &pl_hold, &ddQ_drdprstar, &d2Q_dprstar2, &pl_hold, &pl_hold, &pl_hold);
+    d3W += wst[k]*(d2A*(1. + j2*uk*uk) - 4.*dA*j2*uk*uk*uk + 6.*A*j2*uk*uk*uk*uk);
+  }
+  d3W /= 12.*h;
+
+  /* Analytic quantities at the LSO */
+  eob_metric(r, 0., dyn, &A, &B, &dA, &d2A, &dB, &pl_hold, &Q, &dQ, &dQ_dprstar, &pl_hold, &ddQ_drdprstar, &d2Q_dprstar2, &pl_hold, &pl_hold, &pl_hold);
+  const double u        = 1./r;
+  const double Heff     = sqrt(A*(1. + j2*u*u));
+  const double E        = sqrt(1. + 2.*nu*(Heff - 1.));
+  const double sqrtAbyB = sqrt(A/B);
+  const double drdot_dprstar    = sqrtAbyB*(1. + 0.5*A*d2Q_dprstar2)/(Heff*E);
+  const double d2prstardot_dr2  = -sqrtAbyB*d3W/(2.*Heff*E);
+  const double dprstardot_dpphi = -sqrtAbyB*j*(dA*u*u - 2.*A*u*u*u)/(Heff*E);
+
+  /* Flux at the LSO, from the r.h.s. */
+  double y[EOB_EVOLVE_NVARS], dy[EOB_EVOLVE_NVARS];
+  const int store_save = dyn->store, noflx_save = dyn->noflx;
+  const bool stop_save = dyn->ode_stop;
+  y[EOB_EVOLVE_RAD]    = r;
+  y[EOB_EVOLVE_PHI]    = 0.;
+  y[EOB_EVOLVE_PRSTAR] = 0.;
+  y[EOB_EVOLVE_PPHI]   = j;
+  dyn->store = dyn->noflx = 0;
+  p_eob_dyn_rhs(0., y, dy, dyn);
+  dyn->store = store_save; dyn->noflx = noflx_save; dyn->ode_stop = stop_save;
+  const double Fphi = dy[EOB_EVOLVE_PPHI];
+
+  const double A_P = -0.5*drdot_dprstar*d2prstardot_dr2;
+  const double B_P = -drdot_dprstar*dprstardot_dpphi*Fphi;
+  if (!(A_P > 0.) || !(B_P > 0.)) return ERROR_ROOTFINDER;
+
+  /* The transition scaling needs |Fphi| t_P / pphiLSO ~ nu^(4/5) small */
+  const double t_P = pow(6./(A_P*B_P), 0.2);
+  if (fabs(Fphi)*t_P/j > 0.1) return ERROR_ROOTFINDER;
+
+  *rLSO      = r;
+  *pphiLSO   = j;
+  *Delta_r_P = pow(6., 0.6)*pow(A_P, -0.6)*pow(B_P, 0.4);
+  return OK;
+}
