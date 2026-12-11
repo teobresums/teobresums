@@ -233,7 +233,7 @@ static int eccpa_cons_circular(PostAdDynamics *pa, double pphi, Dynamics *dyn, i
       fail = 1;   /* unless Newton converges */
       for (int it = 0; it < 12; it++) {
         double Hr;
-        eob_ecc_ham_rr(r, pphi, dyn, &Hr, &Hrr);
+        eob_ecc_ham_rr(r, pphi, dyn, &Hr, NULL, &Hrr);
         if (!isfinite(Hr) || !isfinite(Hrr) || Hrr == 0.0) break;
         const double step = Hr/Hrr;
         r -= step;
@@ -245,22 +245,22 @@ static int eccpa_cons_circular(PostAdDynamics *pa, double pphi, Dynamics *dyn, i
          potential. Step from seed until H_r changes sign, then bisect. */
       double lo = r_guess, hi = r_guess;
       double flo, fhi, dum;
-      eob_ecc_ham_rr(lo, pphi, dyn, &flo, &dum);
+      eob_ecc_ham_rr(lo, pphi, dyn, &flo, NULL, &dum);
       if (!isfinite(flo)) return 1;
       fhi = flo;
       for (int it = 0; ; it++) {
         if (flo < 0.0 && fhi > 0.0) break;
         /* 80 is a cap, should never be reached under normal circumstances... */
         if (it == 80) return 1;
-        if (flo > 0.0) { hi = lo; fhi = flo; lo *= 0.9; eob_ecc_ham_rr(lo, pphi, dyn, &flo, &dum); }
-        else           { lo = hi; flo = fhi; hi *= 1.1; eob_ecc_ham_rr(hi, pphi, dyn, &fhi, &dum); }
+        if (flo > 0.0) { hi = lo; fhi = flo; lo *= 0.9; eob_ecc_ham_rr(lo, pphi, dyn, &flo, NULL, &dum); }
+        else           { lo = hi; flo = fhi; hi *= 1.1; eob_ecc_ham_rr(hi, pphi, dyn, &fhi, NULL, &dum); }
         if (!isfinite(flo) || !isfinite(fhi) || !(lo > 1.0)) return 1;
       }
       // Bisection
       for (int it = 0; it < 200; it++) {
         r = 0.5*(lo + hi);
         double Hr;
-        eob_ecc_ham_rr(r, pphi, dyn, &Hr, &dum);
+        eob_ecc_ham_rr(r, pphi, dyn, &Hr, NULL, &dum);
         if (!isfinite(Hr)) return 1;
         if (Hr < 0.0) lo = r; else hi = r;
         if (hi - lo < ECCPA_NEWTON_RTOL*r) break;
@@ -269,18 +269,14 @@ static int eccpa_cons_circular(PostAdDynamics *pa, double pphi, Dynamics *dyn, i
     if (!fail) {
       pa->cons_orb[oslot][ECCPA_ORB_R_CIRC] = r;
 
-      /* derivatives of H at r_circ, by finite differences of H_r rather than of H, because H
-         contains rest mass, which would cancel in differences, and H_r doesn't. */
-      const double dr_rel = 1e-4;   /* relative step of H_r differences (H_rr, H_rrr, H_rJ) */
-      const double h  = dr_rel*r;
-      const double Hr  = eccpa_cons_Hr(r, pphi, dyn);
-      const double Hr_p = eccpa_cons_Hr(r + h, pphi, dyn);
-      const double Hr_m = eccpa_cons_Hr(r - h, pphi, dyn);
-      pa->cons_orb[oslot][ECCPA_ORB_HRR]  = (Hr_p - Hr_m)/(2.0*h); // Finite difference for H_rr
-      pa->cons_orb[oslot][ECCPA_ORB_HRRR] = (Hr_p - 2.0*Hr + Hr_m)/(h*h); // Finite difference for H_rrr
-      const double h_pphi = dr_rel*fabs(pphi);
-      pa->cons_orb[oslot][ECCPA_ORB_HR_PPHI] =
-        (eccpa_cons_Hr(r, pphi + h_pphi, dyn) - eccpa_cons_Hr(r, pphi - h_pphi, dyn))/(2.0*h_pphi);
+      /* H_rr analytic; H_rrr, H_r,pphi from differences of analytic H_rr, H_pphi at r_circ +- h */
+      const double h = 1e-4*r;
+      double Hrr_p, Hrr_m, Hpphi_p, Hpphi_m;
+      eob_ecc_ham_rr(r, pphi, dyn, NULL, NULL, &pa->cons_orb[oslot][ECCPA_ORB_HRR]);
+      eob_ecc_ham_rr(r + h, pphi, dyn, NULL, &Hpphi_p, &Hrr_p);
+      eob_ecc_ham_rr(r - h, pphi, dyn, NULL, &Hpphi_m, &Hrr_m);
+      pa->cons_orb[oslot][ECCPA_ORB_HRRR]    = (Hrr_p - Hrr_m)/(2.0*h);
+      pa->cons_orb[oslot][ECCPA_ORB_HR_PPHI] = (Hpphi_p - Hpphi_m)/(2.0*h);
       if (pa->cons_orb[oslot][ECCPA_ORB_HRR] > 0.0) return 0;   /* a minimum of radial potential */
     }
   }
@@ -579,8 +575,8 @@ static void eccpa_cons_state_at_chi(PostAdDynamics *pa, int oslot, double chi,
   /* psi. At r_a = 0 we use its limit. Elsewhere nodes keep sin(chi) >= sin(pi/N), so we
      don't divide by zero. */
   double psi;
-  double H0 = 0.0, d2H0_zero = 0.0;
-  eob_ecc_ham(r, 0.0, pphi, dyn, &H0, NULL, NULL, NULL, NULL, &d2H0_zero, NULL,
+  double H0 = 0.0, Hr0 = 0.0, d2H0_zero = 0.0;
+  eob_ecc_ham(r, 0.0, pphi, dyn, &H0, &Hr0, NULL, NULL, NULL, &d2H0_zero, NULL,
               NULL, NULL, NULL, NULL, NULL, NULL);
 
   if (r_a > 0.0) {
@@ -601,7 +597,7 @@ static void eccpa_cons_state_at_chi(PostAdDynamics *pa, int oslot, double chi,
     } else {
       /* At a turning point r_t, gap ~ -H_r(r_t)(r - r_t) and (dr/dX)^2 ~ 2 r_a |r - r_t|, so
          psi -> |H_r(r_t)|/(2 r_a). Also where E - H rounds to zero or below next to one. */
-      psi = fabs(eccpa_cons_Hr(r, pphi, dyn))/(2.0*r_a);
+      psi = fabs(Hr0)/(2.0*r_a);
     }
   } else {
     /* at r_a = 0 (circular orbit) psi = H_rr/2 */

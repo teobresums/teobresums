@@ -1628,7 +1628,7 @@ void eob_ham(double nu, double r, double pphi, double prstar, double A, double d
 int eob_dyn_rhs_s(double t, const double y[], double dy[], void *params);
 int eob_dyn_rhs_ecc(double t, const double y[], double dy[], void *params);
 void eob_ecc_ham_rr(double r, double pphi, Dynamics *dyn,
-                    double *dH_dr, double *d2H_dr2);
+                    double *dH_dr, double *dH_dpphi, double *d2H_dr2);
 void eob_ecc_ham(double r, double prstar, double pphi, Dynamics *dyn,
                  double *H, double *dH_dr, double *dH_dprstar, double *dH_dpphi,
                  double *sqrtAbyB, double *d2H_dprstar2_0, double *Heff_out,

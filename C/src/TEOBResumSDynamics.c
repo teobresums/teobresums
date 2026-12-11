@@ -3371,14 +3371,14 @@ void eob_ecc_ham(double r, double prstar, double pphi, Dynamics *dyn,
 /**
  * Function: eob_ecc_ham_rr
  * ------------------------
- *   H_r and H_rr at prstar = 0.
+ *   H_r, H_pphi and H_rr at prstar = 0.
  *
  *   @param[in]  r, pphi : point
  *   @param[in]  dyn     : Dynamics structure
- *   @param[out] dH_dr, d2H_dr2 : H_r, H_rr
+ *   @param[out] dH_dr, dH_dpphi, d2H_dr2 : H_r, H_pphi, H_rr; first two may be NULL
  */
-void eob_ecc_ham_rr(double r, double pphi, Dynamics *dyn, double *dH_dr, double *d2H_dr2)
+void eob_ecc_ham_rr(double r, double pphi, Dynamics *dyn, double *dH_dr, double *dH_dpphi, double *d2H_dr2)
 {
-  ecc_ham_core(r, 0.0, pphi, dyn, NULL, dH_dr, NULL, NULL, NULL, NULL, NULL,
+  ecc_ham_core(r, 0.0, pphi, dyn, NULL, dH_dr, NULL, dH_dpphi, NULL, NULL, NULL,
                NULL, NULL, NULL, NULL, NULL, NULL, d2H_dr2);
 }
