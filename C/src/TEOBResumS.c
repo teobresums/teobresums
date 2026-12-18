@@ -1150,8 +1150,10 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
     }
   }
  
-  /* Unwrap phase for higher modes */
-  if ((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (ecc != 0.)) {
+  /* Unwrap phase for higher modes; skip if cache did not fill phases (sigmoid loop recomputes them) */
+  if (((EOBPars->use_flm == USEFLM_HM) || (EOBPars->use_flm == USEFLM_HM_4PN22) || (EOBPars->use_flm == USEFLM_HM_6PN3p3) || (ecc != 0.)) &&
+      (!use_wav_scalar_cache ||
+       (store_dynamics && (EOBPars->binary == BINARY_BNS || dyn->data[EOB_RAD][size-1] >= 3.)))) {
     for (int k = 0; k < KMAX; k++) {
       if(hlm->kmask[k]){
 	      unwrap_HM(hlm->phase[k],size);
@@ -1276,13 +1278,22 @@ int EOBRun(Waveform **hpc, WaveformFD **hfpc,
       while (tstart_mrg < hlm_mrg->time[0]) /* Make sure it does not extrapolate */
 	      tstart_mrg += dt_merger_interp;
       const long int size_mrg = get_uniform_size(hlm_mrg->time[hlm_mrg->size-1], tstart_mrg, dt_merger_interp);
-      
+
       if (VERBOSE) {
         PRSECTN("Interpolation of merger to uniform grid");
         PRFORMi("interpolation_grid_size",size_mrg);
         PRFORMd("interpolation_grid_dt",dt_merger_interp);
         PRFORMd("interpolation_grid_t0",hlm_mrg->time[0]);
         PRFORMd("interpolation_grid_tN",hlm_mrg->time[hlm_mrg->size-1]);
+      }
+
+      if (size_mrg < 6) {
+        // Six points for the second dvt
+        fprintf(stderr, "ERROR: Merger interpolation grid too small.\n");
+        status = ERROR_RINGDOWN;
+        Waveform_lm_free (hlm_mrg);
+        Dynamics_free (dyn_mrg);
+        goto EXIT_POINT;
       }
 
       /**  Interpolate mrg on uniform grid */
