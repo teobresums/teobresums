@@ -6798,7 +6798,7 @@ int eob_solve_system_nqc(Waveform_lm *h, double **ampli_sign, int *kmask, int *j
       } else {
         j = find_point_bisection(tk, size, h->time, 1);
         if (h->time[j+1] - tk < tk - h->time[j]) j++;
-        /* interpolate only off the samples, and only with the 6 points it needs */
+        /* interpolate only off the samples, and only with the 6 needed points */
         if (fabs(tk - h->time[j]) > 1e-10*dt && size >= 6) {
           i0 = find_point_bisection(tk, size, h->time, 3);
           baryc_weights(6, &h->time[i0], om);
