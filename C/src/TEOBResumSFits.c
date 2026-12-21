@@ -161,7 +161,7 @@ double eob_a6c_fit_ecc_P33_newlogs(double nu)
 double eob_a6c_fit_ecc_P33_impqc(double nu)
 {
   double nu2 = nu*nu;
-  return 269.73447218849526*nu2 -434.6951501323268*nu -22.530836934759876;
+  return 568.0462300639394*nu2 -542.9752168860865*nu -14.492825611239997;
 }
 
 /** @} */ // end of a6cfits
@@ -351,25 +351,28 @@ double eob_c3_fit_ecc_P33_impqc(double nu, double a1, double a2)
   const double a12 = a1-a2;
   const double a02 = a0*a0;
   const double a03 = a02*a0;
+  const double sqa0 = sqrt(1. - a02);
 
   /* Equal mass part */
-  const double p0 = 38.994900135580295;
-  const double n1 = -0.7015163535515917;
-  const double n2 = 0.06013365981729153;
-  const double d1 = 0.23958686381170022;
-  const double c3_eq = p0*(1. + n1*a0 + n2*a02)/(1.+ d1*a0);
+  const double p0 = 38.57730321256903;
+  const double n1 = -0.5273720640538626;
+  const double n2 = -0.11600531202890293;
+  const double n3 = 0.04773705647652169;
+  const double d1 = 0.404449088387783762;
+  const double c3_eq = p0*(1. + n1*a0 + n2*a02 + n3*a03)/(1.+ d1*a0);
 
   /* Unequal mass, unequal-spin part */
-  const double c1 =  21.3846344036453;
-  const double c2 =  17.0396980939796;
-  const double c3 = -24.33437699378286;
-  const double c4 = -69.28553710659146;
-  const double c5 = -0.36113965835952705;
-  const double c6 = -11.512622332880278;
-  const double q1 = -0.08029875789375812;
+  const double c1 = -0.11597008331737692;
+  const double c2 =  0.19104561271212267;
+  const double c3 = -18.814278421050428;
+  const double c4 =  16.657905800559377;
+  const double c5 =  12.67961788440676;
+  const double c6 =  0.9287057468297482;
+  const double c7 =  1.7272665940299536;
 
-  const double c3_neq = ((c1*a0 + c2*a02 + c3*a03) * X12 + c4*a0*nu*X12 + (c5 + c6*a12*X12)*a12*X12) / (1. + q1*a0);
-  return c3_eq + c3_neq;
+  const double c3_neq = c1 * a12*sqa0 + X12 * (c2 + a12 * (X12*sqa0 * (c6 + c7 * a0) + a12 * (c3 + c4 * sqa0 + c5 * a02)));
+  
+  return c3_eq * (1.0 + X12 * c3_neq);
 }
 
 /**
