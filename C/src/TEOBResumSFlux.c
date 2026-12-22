@@ -1962,6 +1962,263 @@ double eob_flx_flm_nc_22(double r, double prstar, double prsdot) {
 }
 
 /**
+ *  Function: eob_flx_flm_nc_22_alt
+ *  -------------------------------
+ *  Computes the non-circular correction factor for the (2,2) mode of the gravitational
+ *  wave flux in the Effective One Body (EOB) formalism up to 3PN order.
+ *  Depending on `use_pade_22`, it either resums the series using a Padé approximant or returns the Taylor-expanded form.
+ * 
+ *  @param[in] r The radial separation between the two bodies.
+ *  @param[in] prstar The radial momentum conjugate to the tortoise coordinate.
+ *  @param[in] prsdot The time derivative of the radial momentum.
+ *  @return The non-circular correction factor for the (2,2) mode of the gravitational wave flux.
+ */
+double eob_flx_flm_nc_22_alt(double r, double prstar, double prsdot) {
+
+  const double nu = EOBPars -> nu;
+  const double nu2 = nu * nu;
+  const double nu3 = nu2 * nu;
+  
+  const double r2  = r * r;
+  const double r3  = r2 * r;
+  const double r4  = r3 * r;
+  const double r5  = r4 * r;
+  const double r6  = r5 * r;
+  const double r7  = r6 * r;
+  const double r8  = r7 * r;
+  const double r9  = r8 * r;
+  const double r10 = r9 * r;
+  const double r11 = r10 * r;
+
+  const double logr = log(r);
+  const double sqrt_r = sqrt(r);
+  
+  const double prstar2 = prstar  * prstar;
+  const double prstar3 = prstar2 * prstar;
+  const double prstar4 = prstar3 * prstar;
+  const double prstar6 = prstar4 * prstar2;
+
+  const double prsdot2 = prsdot  * prsdot;
+  const double prsdot3 = prsdot2 * prsdot;
+  const double prsdot4 = prsdot3 * prsdot;
+  const double prsdot5 = prsdot4 * prsdot;
+  const double prsdot6 = prsdot5 * prsdot;
+
+  double f22_15PN = 0.0, f22_2PN = 0.0, f22_25PN = 0.0, f22_3PN = 0.0;
+
+  const double f22_1PN = (2.6964285714285716 - 0.4642857142857143 * nu) * prstar2 
+    + (0.6622023809523809 - 0.5803571428571429 * nu) * prstar4 * r 
+    + (0.16555059523809523 - 0.14508928571428573 * nu) * prstar6 * r2 
+    + prsdot * r * (2.2976190476190474 - 0.30952380952380953 * nu 
+		    + (1.1607142857142858 - 0.8571428571428571 * nu) * prstar2 * r 
+		    + (-0.04092261904761905 + 0.07589285714285714 * nu) * prstar4 * r2) 
+    + prsdot2 * r3 * (0.2976190476190476 - 0.14285714285714285 * nu 
+		      + (-0.5059523809523809 + 0.39285714285714285 * nu) * prstar2 * r 
+		      + (-0.10602678571428571 + 0.060267857142857144 * nu) * prstar4 * r2) 
+    + prsdot3 * r5 * (-0.1488095238095238 + 0.07142857142857142 * nu 
+		      + (0.21577380952380953 - 0.17857142857142858 * nu) * prstar2 * r) 
+    + prsdot4 * r7 * (0.0744047619047619 - 0.03571428571428571 * nu 
+		      + (-0.08928571428571429 + 0.08035714285714286 * nu) * prstar2 * r) 
+    + prsdot5 * r9 * (-0.03720238095238095 + 0.017857142857142856 * nu) 
+    + prsdot6 * r11 * (0.018601190476190476 - 0.008928571428571428 * nu);
+
+  double f22_15pr = 0.0, f22_15pi = 0.0, f22_15log = 0.0;
+  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_15PN) {
+
+    /* 1.5PN: rational contribution */
+    f22_15pr = (-0.5844647814824384 + 0.012896825396825396 * nu) * prstar2 + 23.284781101622997 / r + 
+      (-0.5472640946536558 + 0.005208333333333333 * nu) * prstar4 * r + (-0.7314688361002482 - 0.7735615079365079 * nu) * prsdot4 * r7 + 
+      (0.39675932165118866 + 1.0851934523809523 * nu) * prsdot5 * r9 + prsdot * ((4.728923843511609 + 0.10317460317460317 * nu) * r + 
+										 (0.10428539975328022 + 0.009424603174603174 * nu) * prstar2 * r2 + (0.09787377261091024 - 0.002232142857142857 * nu) * prstar4 * r3) + 
+      prsdot2 * ((-1.9315248422863078 - 0.2708333333333333 * nu) * r3 + (-0.06825866225699428 - 0.0496031746031746 * nu) * prstar2 * r4) + 
+      prsdot3 * ((1.1214937159329565 + 0.49950396825396826 * nu) * r5 + (0.8344232058152556 + 0.11396329365079365 * nu) * prstar2 * r6);
+
+    /* 1.5PN: pi-dependent contribution */
+    f22_15pi = -1.875 * prstar2 - 0.609375 * prstar4 * r + 
+      -0.24231770833333333 * prstar6 * r2 - 0.074609375 * prsdot5 * r9 + 0.07254774305555556 * prsdot6 * r11
+      + prsdot * (-1.25 * r - 0.34375 * prstar2 * r2 + 0.04296875 * prstar4 * r3)
+      + prsdot2 * (0.125 * r3 + 0.234375 * prstar2 * r4 + 0.37890625 * prstar4 * r5)
+      + prsdot3 * (-0.041666666666666664 * r5 + 0.13671875 * prstar2 * r6)
+      + prsdot4 * (0.0625 * r7 - 0.3323567708333333 * prstar2 * r8);
+
+    /* 1.5PN: logarithmic contribution */
+    f22_15log = -1.125 * prstar2 - 13.5 / r - 0.28125 * prstar4 * r + 0.28125 * prsdot4 * r7 + 
+      -0.140625 * prsdot5 * r9 + prsdot * (-2.25 * r + 0.140625 * prstar4 * r3)
+      + prsdot2 * (1.125 * r3 + 0.28125 * prstar2 * r4) + prsdot3 * (-0.5625 * r5 - 0.28125 * prstar2 * r6);
+
+    f22_15PN = f22_15pr * prstar + f22_15pi * M_PI / sqrt_r + f22_15log * prstar * logr;
+  }
+  else
+    f22_15PN = 0.0;
+
+  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_2PN) {
+    f22_2PN = (0.6313303099017384 - 5.15239984882842 * nu + 1.028533635676493 * nu2) * prstar2 / r 
+      + (5.323932350718065 + 0.8621267951625095 * nu + 0.31949168556311414 * nu2) * prstar4 
+      + (0.34901738473167043 + 1.2075243291761149 * nu - 0.08792753212396069 * nu2) * prstar6 * r 
+      + prsdot * (19.462915721844293 + 6.640495086923658 * nu - 2.512660619803477 * nu2 
+		  + (-1.7667824074074074 - 0.25462962962962965 * nu + 1.460978835978836 * nu2) * prstar2 * r 
+		  + (2.817982922335601 - 0.3347328514739229 * nu + 0.061685090702947844 * nu2) * prstar4 * r2 
+		  + (-0.03125 - 0.03125 * nu) * prstar6 * r3) 
+      + prsdot2 * ((14.228670634920634 + 0.8015873015873016 * nu - 2.3333333333333335 * nu2) * r2 
+		   + (-1.3015518707482994 + 2.5677437641723357 * nu + 0.2128684807256236 * nu2) * prstar2 * r3 
+		   + (-0.9038362740929705 - 0.37875566893424034 * nu + 0.40072278911564624 * nu2) * prstar4 * r4) 
+      + prsdot3 * ((-0.5165934429327287 + 0.7197656840513983 * nu - 0.002928949357520786 * nu2) * r4 
+		   + (1.6302585270219199 - 2.389644746787604 * nu + 0.24104780801209372 * nu2) * prstar2 * r5 
+		   + (-0.09375 - 0.09375 * nu) * prstar4 * r6) 
+      + prsdot4 * ((0.518713388133031 - 0.596489984882842 * nu + 0.055035903250188964 * nu2) * r6 
+		   + (-1.1746622260015118 + 1.6294052343159486 * nu - 0.26747921390778534 * nu2) * prstar2 * r7) 
+      + prsdot5 * ((-0.38956502739984883 + 0.41654856386999245 * nu - 0.05430366591080877 * nu2) * r8 
+		   + (-0.53125 - 0.53125 * nu) * prstar2 * r9) 
+      + (0.25988668036659107 - 0.26742606764928195 * nu + 0.040544690098261525 * nu2) * prsdot6 * r10;
+  }
+  else
+    f22_2PN = 0.0;
+
+    double f22_25pr = 0.0, f22_25pi = 0.0, f22_25log = 0.0;
+  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_25PN) {
+    
+    /* 2.5PN: pi-dependent contribution */
+    f22_25pi = (-0.4494047619047619 - 0.15178571428571427 * nu) * prstar4 
+        + (9.732142857142858 - 5.571428571428571 * nu) * prstar2 / r + (2.202188740079365 - 0.24211309523809524 * nu) * prstar6 * r 
+        + (-7.4466362847222225 + 0.4365234375 * nu) * prsdot5 * r8 + (9.099389260912698 - 0.4668526785714286 * nu) * prsdot6 * r10 
+        + prsdot * ( -5.446428571428571 + 5.339285714285714 * nu + (-3.4174107142857144 - 3.122767857142857 * nu) * prstar2 * r 
+        + (-0.7711123511904762 - 0.6710379464285714 * nu) * prstar4 * r2) 
+        + prsdot2 * ( (-1.8988095238095237 + 0.6547619047619048 * nu) * r2 + (-11.482142857142858 + 0.7693452380952381 * nu) * prstar2 * r3 
+        + (-14.419642857142858 + 0.9197358630952381 * nu) * prstar4 * r4) 
+        + prsdot3 * ( (-2.7038690476190474 + 0.05952380952380952 * nu) * r4 + (13.877139136904763 - 0.44131324404761907 * nu) * prstar2 * r5) 
+        + prsdot4 * ( (5.29265873015873 - 0.30853174603174605 * nu) * r6 + (-10.659365699404763 + 0.36904761904761907 * nu) * prstar2 * r7);
+
+    /* 2.5PN: rational contribution */
+    f22_25pr = (22.593545506686496 + 1868.40057393811 * nu + 1.1535749716553287 * nu2) * prstar4 
+        + (-69.86365765003917 + 157.14050431351933 * nu) / r2 
+        + (57.00650038789172 + 868.7998556098528 * nu + 0.8691184807256236 * nu2) * prstar2 / r 
+        + (38.60706289700465 + 3703.1730916062515 * nu - 151.01722529289495 * nu2) * prsdot4 * r6 
+        + (-58.505960260285065 - 4486.073214741293 * nu + 265.09046674225243 * nu2) * prsdot5 * r8 
+        + prsdot * ( 26.79048375210664 - 209.49894967705075 * nu + 8.080498866213151 * nu2 
+        + (47.11851570241561 - 256.336514305538 * nu + 6.406368102796674 * nu2) * prstar2 * r 
+        + (-34.83114674547687 + 1431.5809668913716 * nu - 0.4441078514739229 * nu2) * prstar4 * r2) 
+        + prsdot2 * ( (14.185831256099846 + 1167.2789920308203 * nu - 29.247283635676492 * nu2) * r2 
+        + (-89.058201548527 + 4049.3614935304795 * nu - 20.20554610733182 * nu2) * prstar2 * r3) 
+        + prsdot3 * ( (-21.390963700316206 - 1467.8224708376001 * nu + 74.42651643990929 * nu2) * r4 
+        + (134.03458483796567 - 1134.8642286651302 * nu + 43.31332671957672 * nu2) * prstar2 * r5);
+      
+    /* 2.5PN: logarithmic contribution */
+    f22_25log = (-6.348214285714286 + 6.388392857142857 * nu) * prstar4 
+      + (42.42857142857143 - 14.785714285714286 * nu) / r2 + (-28.071428571428573 + 8.839285714285714 * nu) * prstar2 / r 
+      + (0.9375 - 1.875 * nu) * prsdot4 * r6 + (-0.9609375 + 1.1484375 * nu) * prsdot5 * r8 
+      + prsdot * ( -19.339285714285715 - 18.482142857142858 * nu + (-10.633928571428571 + 5.089285714285714 * nu) * prstar2 * r + (1.0078125 - 1.7109375 * nu) * prstar4 * r2)
+      + prsdot2 * ( (-4.125 - 4.125 * nu) * r2 + (2.5982142857142856 - 2.732142857142857 * nu) * prstar2 * r3) 
+      + prsdot3 * ( (0.09375 + 2.90625 * nu) * r4 + (-0.9241071428571429 + 1.8816964285714286 * nu) * prstar2 * r5);
+
+    /* Combine 2.5PN contributions */
+    f22_25PN = f22_25pr * prstar + f22_25pi * M_PI / sqrt_r + f22_25log * prstar * logr;
+  }
+  else
+    f22_25PN = 0.0;
+
+  double f22_3 = 0.0, f22_3pi = 0.0, f22_3log = 0.0, f22_3pilog = 0.0, f22_3pi2 = 0.0, f22_3log2 = 0.0;
+  if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_3PN) {
+    
+    /* 3PN: rational contribution */
+    f22_3 = (-22.030238546896726 + 8.02390468805254 * nu + 3.647311663361833 * nu2 - 1.16366773756761 * nu3) * prstar6 
+        + (270.73598948280255 - 376.908949620374 * nu + 46.647747314413984 * nu2 + 7.312542946471518 * nu3) * prstar2 / r2 
+        + (-47.51714009975694 - 56.8924246545279 * nu + 34.22599987565974 * nu2 - 3.1379291886307192 * nu3) * prstar4 / r 
+        + prsdot * ( (174.2915264375224 - 27.648726701276217 * nu - 33.4151099082009 * nu2 + 16.3665120389185 * nu3) * prstar2 
+        + (-49.49757563333576 + 163.0639346166557 * nu - 22.259952026746245 * nu2 - 2.8804850824408645 * nu3) / r 
+        + (4.6825807290151715 - 96.32979503868339 * nu + 34.86752021372823 * nu2 - 2.4664518397245865 * nu3) * prstar4 * r 
+        + (-0.9836309523809523 - 0.34523809523809523 * nu + 0.7790178571428571 * nu2) * prstar6 * r2) 
+        + prsdot2 * ( (17.2614688265503 + 31.543513595074025 * nu - 0.8937698576304018 * nu2 - 1.4995425178248307 * nu3) * r 
+        + (10.203198007424362 + 59.841778416461224 * nu - 22.011939834856502 * nu2 + 10.495045408735885 * nu3) * prstar2 * r2 
+        + (9.073604267090559 + 65.02830564967007 * nu - 20.718134894049008 * nu2 + 2.2773965511529286 * nu3) * prstar4 * r3 
+        + (0.0078125 - 0.0078125 * nu + 0.0078125 * nu2) * prstar6 * r4) 
+        + prsdot3 * ( (32.26528655677794 + 34.104897728401056 * nu - 4.446300805675806 * nu2 - 0.3066528379028379 * nu3) * r3 
+        + (13.23776474618353 - 44.83881870230658 * nu + 13.443634890674645 * nu2 + 1.8244519263333039 * nu3) * prstar2 * r4 
+        + (-2.136904761904762 - 3.4345238095238093 * nu - 0.5944940476190477 * nu2) * prstar4 * r5) 
+        + prsdot4 * ( (-1.1651089297229191 - 9.69164839308558 * nu + 1.8869445896444195 * nu2 + 0.25099661377297433 * nu3) * r5 
+        + (-24.20194746926427 + 22.69684601937479 * nu - 9.93073281200407 * nu2 - 0.8082175977052678 * nu3) * prstar2 * r6 
+        + (0.0234375 - 0.0234375 * nu + 0.0234375 * nu2) * prstar4 * r7) 
+        + prsdot5 * ( (1.198430168995401 + 7.346149588306773 * nu - 1.6216392213150292 * nu2 - 0.10431066516313114 * nu3) * r7 
+        + (-4.392113095238095 + 0.48735119047619047 * nu + 3.6607142857142856 * nu2) * prstar2 * r8) 
+        + prsdot6 * ( (-0.06060499500017613 - 5.588112644382463 * nu + 1.2855057524753528 * nu2 + 0.021472226005601856 * nu3) * r9 
+        + (0.1328125 - 0.1328125 * nu + 0.1328125 * nu2) * prstar2 * r10);
+
+    /* 3PN: pi-dependent contribution */
+    f22_3pi = (-19.695000881300075 + 0.015914351851851853 * nu) * prstar4 + 57.20532941518748 / r2 
+        + (-70.72051505964282 - 0.12301587301587301 * nu) * prstar2 / r + (-3.2795788211224135 - 10.61462466931217 * nu) * prsdot4 * r6 
+        + (3.9049617665586993 + 21.322958002645503 * nu) * prsdot5 * r8 + prsdot * ( 21.327630306113292 + 0.25396825396825395 * nu 
+        + (-5.4605914976637 + 0.83994708994709 * nu) * prstar2 * r + (12.195703221019357 + 0.05766369047619048 * nu) * prstar4 * r2) 
+        + prsdot2 * ( (-5.461778383616547 - 1.3313492063492063 * nu) * r2 + (17.446011785999872 - 2.3269675925925926 * nu) * prstar2 * r3) 
+        + prsdot3 * ( (2.44792682748448 + 4.369708994708994 * nu) * r4 + (-16.010133719537407 + 4.851273148148148 * nu) * prstar2 * r5);
+
+    /* 3PN: pi-squared contribution */
+    f22_3pi2 = (0.7419704861111112 - 0.150146484375 * nu) * prstar6 + (4.25 + 12.97265625 * nu) * prstar2 / r2 + 
+        (2.015625 - 0.6005859375 * nu) * prstar4 / r + (-0.03958333333333333 - 0.06005859375 * nu) * prsdot5 * r7 + 
+        (0.058203125 + 0.030029296875 * nu) * prsdot6 * r9 + 
+        prsdot * ((4.5 + 4.083984375 * nu) * prstar2 + (2.4166666666666665 - 6.40625 * nu) / r + (1.21875 + 1.3212890625 * nu) * prstar4 * r) + 
+        prsdot2 * ((1.125 - 2.08203125 * nu) * r + (-0.4375 - 1.921875 * nu) * prstar2 * r2 + (-1.0983072916666667 - 1.14111328125 * nu) * prstar4 * r3) + 
+        prsdot3 * ((-0.4166666666666667 - 1.0944010416666667 * nu) * r3 + (-0.890625 + 0.90087890625 * nu) * prstar2 * r4) + 
+        prsdot4 * ((0.09895833333333333 + 0.1201171875 * nu) * r5 + (0.580078125 - 0.42041015625 * nu) * prstar2 * r6);
+
+    /* 3PN: squared-logarithmic contribution */
+    f22_3log2 = 3.796875 * prstar6 + 114.75 * prstar2 / r2 + 15.1875 * prstar4 / r + 0.421875 * prsdot5 * r7 - 0.2109375 * prsdot6 * r9
+      + prsdot * (28.6875 * prstar2 - 20.25 / r - 0.421875 * prstar4 * r) + 
+        prsdot2 * (-3.375 * r - 15.1875 * prstar2 * r2 - 3.5859375 * prstar4 * r3)
+      + prsdot3 * (1.6875 * r3 + 8.015625 * prstar2 * r4)
+      + prsdot4 * (-0.84375 * r5 - 4.21875 * prstar2 * r6);
+
+    /* 3PN: pi-logarithmic contribution */
+    f22_3pilog = 9.29296875 * prstar4 - 20.25 / r2 + 29.15625 * prstar2 / r + 1.939453125 * prsdot4 * r6 + 
+        -2.103515625 * prsdot5 * r8 + prsdot * (2.25 + 3.09375 * prstar2 * r - 5.1703125 * prstar4 * r2) + 
+        prsdot2 * (1.125 * r2 - 7.11328125 * prstar2 * r3) + prsdot3 * (-1.40625 * r4 + 5.08984375 * prstar2 * r5);
+
+    /* 3PN: logarithmic contribution */
+    f22_3log = (-2.0467058438807726 - 0.0625 * nu) * prstar6 + (-463.342802564457 - 0.30952380952380953 * nu) * prstar2 / r2 
+      + (-25.050103245721402 - 0.20238095238095238 * nu) * prstar4 / r + (-2.0988707940123277 - 2.3206845238095237 * nu) * prsdot5 * r7 
+      + (1.1425101077766158 + 3.255580357142857 * nu) * prsdot6 * r9
+      + prsdot * ( (-151.52223497817977 - 0.2708333333333333 * nu) * prstar2 + 53.04005759058326 / r + (-13.620647821982857 + 0.07514880952380952 * nu) * prstar4 * r) 
+      + prsdot2 * ( (-11.034657040893933 + 0.30952380952380953 * nu) * r + (56.29187705440563 + 1.4508928571428572 * nu) * prstar2 * r2 
+		    + (4.774790325202048 + 0.20610119047619047 * nu) * prstar4 * r3)
+      + prsdot3 * ( (-13.564812622097634 - 0.8125 * nu) * r3 + (-26.98704654839821 - 3.175595238095238 * nu) * prstar2 * r4)
+      + prsdot4 * ( (3.173409719231131 + 1.4985119047619047 * nu) * r5 + (23.110279572661966 + 5.307663690476191 * nu) * prstar2 * r6);
+
+    /* Combine 3PN contributions */
+    f22_3PN = f22_3 + f22_3pi * M_PI * prstar / sqrt_r + (f22_3log + f22_3pilog * M_PI * prstar / sqrt_r) * logr
+      + f22_3pi2 * M_PI * M_PI + f22_3log2 * logr * logr;
+  }
+  else
+    f22_3PN = 0.0;
+
+  double a2 = f22_1PN;
+  double a3 = f22_15pr * prstar + f22_15pi * M_PI / sqrt_r;
+  double a4 = f22_2PN;
+  double a5 = f22_25pr * prstar + f22_25pi * M_PI / sqrt_r;
+  double a6 = f22_3 + f22_3pi * M_PI * prstar / sqrt_r + f22_3pi2 * M_PI * M_PI;
+
+  double a3log = f22_15log * prstar;
+  double a5log = f22_25log * prstar;
+  double a6log = f22_3log + f22_3pilog * M_PI * prstar / sqrt_r;
+  double a6log2 = f22_3log2;
+  
+  if (EOBPars->use_f22_nc_pade) {
+    double den = 1.0 - a2 - a3;
+    double denlog = 1.0;
+    if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_2PN)
+      den += a2*a2 - a4;
+    if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_25PN){
+      den += (-a5 + 2.*a2*a3);
+      denlog += (a2 - a5log/a3log);
+    }
+    if (EOBPars->flux_nc_order >= FLUX_NC_ORDER_3PN){
+      den += (-a2*a2*a2 + a3*a3 + 2.*a2*a4 -a6);
+      denlog += (a3 - a6log/a3log) + (0.5*a3log - a6log2/a3log)*logr;
+    }
+    return exp(a3log*logr/denlog)/den;
+  }
+  else
+    return 1.0 + a2 + a3 + a4 + a5 + a6 + (a3log+a5log+a6log)*logr + a6log2*logr*logr;
+}
+
+/**
  * Function: eob_flx_flm_nc_21
  * ---------------------------
  * Computes the non-circular correction factor for the (2,1) mode of the gravitational
