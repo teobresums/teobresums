@@ -237,7 +237,8 @@ static int eccpa_cons_circular(PostAdDynamics *pa, double pphi, Dynamics *dyn, i
         if (!isfinite(Hr) || !isfinite(Hrr) || Hrr == 0.0) break;
         const double step = Hr/Hrr;
         r -= step;
-        if (!(r > 1.0) || !isfinite(r)) break;
+        /* some potentials have second minimum at r ~ 1. Leave all r < 2 to bisect */
+        if (!(r > 2.0) || !isfinite(r)) break;
         if (fabs(step) < ECCPA_NEWTON_RTOL*r) { fail = 0; break; }
       }
     } else {
@@ -377,14 +378,43 @@ static int eccpa_cons_rc_bracket(PostAdDynamics *pa, double r_a, Dynamics *dyn, 
   if (lo < r_a + 2.0) lo = r_a + 2.0;
   double deltaH_lo = 0.0, deltaH_hi = 0.0, H_p = 0.0, H_m = 0.0, H_at_lo_out = 0.0;
   int lo_ok = 0;
-  for (int it = 0; it <= 6; it++) {
-    if (!(hi > lo)) return 1;            /* no room for an orbit this wide */
-    eob_ecc_ham(lo + r_a, 0.0, pphi, dyn, &H_p, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
-    H_at_lo_out = H_p;                    /* = H(r_circ) if lo was not moved */
-    eob_ecc_ham(lo - r_a, 0.0, pphi, dyn, &H_m, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
-    deltaH_lo = H_p - H_m;
-    if (isfinite(deltaH_lo) && deltaH_lo < 0.0) { lo_ok = 1; break; }
-    lo = r_a + 2.0*(lo - r_a);           /* inner turning point twice as far out */
+
+  /* Go out by factors of 2 until inner turning point is outside potential peak.
+     If too far out, bisect between last two radii */
+  double r_in  = 0.0;   /* inside peak */
+  double r_out = 0.0;   /* too far out for orbit this wide */
+  for (int it = 0; it <= 20; it++) {
+    const double r_try = lo - r_a;
+    int inside_peak = 0;
+
+    if (hi > lo) {
+      double Hr_m;
+      eob_ecc_ham(lo + r_a, 0.0, pphi, dyn, &H_p, NULL, NULL, NULL, NULL, NULL, NULL,
+                  NULL, NULL, NULL, NULL, NULL, NULL);
+      eob_ecc_ham(r_try, 0.0, pphi, dyn, &H_m, &Hr_m, NULL, NULL, NULL, NULL, NULL,
+                  NULL, NULL, NULL, NULL, NULL, NULL);
+      H_at_lo_out = H_p;   /* = H(r_circ) if lo was not moved */
+      deltaH_lo   = H_p - H_m;
+      if (isfinite(deltaH_lo) && deltaH_lo < 0.0) {
+        lo_ok = 1;
+        break;
+      }
+      inside_peak = !isfinite(H_m) || !(Hr_m < 0.0);
+    }
+
+    if (inside_peak) {
+      r_in = r_try;
+    } else if (r_in > 0.0) {
+      r_out = r_try;
+    } else if (!(hi > lo)) {
+      return 1;   /* no room for orbit this wide */
+    }
+
+    if (r_out > 0.0) {
+      lo = r_a + 0.5*(r_in + r_out);
+    } else {
+      lo = r_a + 2.0*r_try;
+    }
   }
   if (!lo_ok) return 1;
   const int clamped = (r_circ - r_a < lo);   /* lower end was moved */
@@ -3496,12 +3526,27 @@ static int eccpa_ic_orbit(PostAdDynamics *pa, double e, double omg_tgt,
   double pphi = pphi_seed, r_a = r_a_seed;
   double pphi_prev = 0.0, domg_prev = 0.0;
   double best_domg = 1e300, best_pphi = pphi, best_r_a = r_a;
+  double r_a_prev = r_a_seed;
   int matched = 0;
+  int nback = 0;   /* times no orbit found */
   for (int it = 0; !matched && it < 48; it++) {
     for (int is = 0; is < 48; is++) {
       if (eob_eccpa_cons_orbit(pa, pphi, r_a, dyn, ECCPA_ORB_CUR)) {
-        if (DEBUG) printf("ERROR: eccpa_ic_orbit, no mean orbit at trial (pphi, r_a)\n");
-        return 1;
+        /* no orbit found, pphi might be too small. Retry halfway back to last orbit
+           found, or 1% above seed if none yet */
+        nback++;
+        if (nback > 10) {
+          if (DEBUG) printf("ERROR: eccpa_ic_orbit, no mean orbit at trial (pphi, r_a)\n");
+          return 1;
+        }
+        if (it > 0) {
+          pphi = 0.5*(pphi + pphi_prev);
+        } else {
+          pphi = 1.01*pphi;
+        }
+        r_a = r_a_prev;
+        is  = -1;   /* restart r_a iteration */
+        continue;
       }
       const double dra = e*pa->cons_orb[ECCPA_ORB_CUR][ECCPA_ORB_R_C] - r_a;
       r_a += dra;
@@ -3539,7 +3584,9 @@ static int eccpa_ic_orbit(PostAdDynamics *pa, double e, double omg_tgt,
       if (!(fabs(den) > 0.0)) break;
       dpphi = -domg*(pphi - pphi_prev)/den;
     }
-    pphi_prev = pphi; domg_prev = domg;
+    pphi_prev = pphi;
+    domg_prev = domg;
+    r_a_prev  = r_a;
     pphi += dpphi;
     if (!(pphi > 0.0)) {
       if (DEBUG) printf("ERROR: eccpa_ic_orbit, pphi < 0 while matching frequency\n");
