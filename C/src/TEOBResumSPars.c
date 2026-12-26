@@ -492,6 +492,7 @@ void EOBParameters_defaults (int binary, int model, EOBParameters *eobp)
   /* NC options */
   eobp->use_flm_nc         = USEFLM_NC_22;
   eobp->use_f22_nc_pade    = 1;
+  eobp->use_f22_nc_odd_prs = 1;
   eobp->flux_nc_order      = FLUX_NC_ORDER_2PN;
   eobp->use_Fr             = USE_FR_NEXT;
   eobp->use_Fr_order       = USE_FR_ORDER_2PN;
@@ -2482,6 +2483,10 @@ void EOBParameters_set_key_val(EOBParameters *eobp, char *key, char *val)
     eobp->use_f22_nc_pade = YESNO2INT(string_trim(val));
   }
 
+  if (STREQUAL(key,"use_f22_nc_odd_prs")) {
+    eobp->use_f22_nc_odd_prs = YESNO2INT(string_trim(val));
+  }
+
   if (STREQUAL(key,"use_Fr")) {
     val = string_trim(val);
     for (eobp->use_Fr=0; eobp->use_Fr<=USE_FR_NOPT; eobp->use_Fr++) {
@@ -3255,6 +3260,7 @@ void EOBParameters_tofile (EOBParameters *eobp, char *fname)
   fprintf(f,"%s = \"%s\"\n", "use_flm_nc", use_flm_nc_opt[eobp->use_flm_nc]);
   fprintf(f,"%s = \"%s\"\n", "flux_nc_order", flux_nc_order_opt[eobp->flux_nc_order]);
   fprintf(f,"%s = \"%s\"\n", "use_f22_nc_pade", INT2YESNO(eobp->use_f22_nc_pade));
+  fprintf(f,"%s = \"%s\"\n", "use_f22_nc_odd_prs", INT2YESNO(eobp->use_f22_nc_odd_prs));
   fprintf(f,"%s = \"%s\"\n", "use_Fr", use_Fr_opt[eobp->use_Fr]);
   fprintf(f,"%s = \"%s\"\n", "use_Fr_order", use_Fr_order_opt[eobp->use_Fr_order]);
   fprintf(f,"%s = \"%s\"\n", "use_Fr_pade", INT2YESNO(eobp->use_Fr_pade));

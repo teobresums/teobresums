@@ -389,6 +389,10 @@ int SetOptionalVariables(PyObject* dict){
     EOBPars->use_f22_nc_pade =  YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_f22_nc_pade")));
   }
 
+  if ( PyDict_GetItemString(dict, "use_f22_nc_odd_prs") != NULL ) { 
+    EOBPars->use_f22_nc_odd_prs =  YESNO2INT(PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_f22_nc_odd_prs")));
+  }
+
   if ( PyDict_GetItemString(dict, "use_Fr") != NULL ) { 
     char* val;
     val = PyUnicode_AsUTF8(PyDict_GetItemString(dict, "use_Fr"));

@@ -1866,7 +1866,10 @@ double eob_flx_flm_nc_22(double r, double prstar, double prsdot) {
       + prsdot3 * ((8.004464285714286 + 4.205357142857143 * nu) * r4 + (-16.295758928571427 - 5.815848214285714 * nu) * prstar2 * r5);
 
     /* Combine 2.5PN contributions */
-    f22_25PN = f22_25pr * prstar + f22_25pi * M_PI / sqrt_r + f22_25log * prstar * logr;
+    if (EOBPars->use_f22_nc_odd_prs)
+      f22_25PN = f22_25pr * prstar + f22_25pi * M_PI / sqrt_r + f22_25log * prstar * logr;
+    else
+      f22_25PN = f22_25pi * M_PI / sqrt_r; /* terms even in prstar only */
   }
   else
     f22_25PN = 0.0;
@@ -1935,8 +1938,11 @@ double eob_flx_flm_nc_22(double r, double prstar, double prsdot) {
       + prsdot4 * ((3.173409719231131 + 1.4985119047619047 * nu) * r5 + (1.3151836437173188 - 9.618675595238095 * nu) * prstar2 * r6);
 
     /* Combine 3PN contributions */
-    f22_3PN = f22_3 + f22_3pi * M_PI * prstar / sqrt_r + (f22_3log + f22_3pilog * M_PI * prstar / sqrt_r) * logr
-      + f22_3pi2 * M_PI * M_PI + f22_3log2 * logr * logr;
+    if (EOBPars->use_f22_nc_odd_prs)
+      f22_3PN = f22_3 + f22_3pi * M_PI * prstar / sqrt_r + (f22_3log + f22_3pilog * M_PI * prstar / sqrt_r) * logr
+        + f22_3pi2 * M_PI * M_PI + f22_3log2 * logr * logr;
+    else
+      f22_3PN = f22_3 + f22_3log * logr + f22_3pi2 * M_PI * M_PI + f22_3log2 * logr * logr; /* terms even in prstar only */
   }
   else
     f22_3PN = 0.0;

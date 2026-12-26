@@ -1222,6 +1222,7 @@ typedef struct tagEOBParameters
   int use_flm_nc;                                       /**< NEW, INDEX FOR  # "l2m2", "impqc" */
   int flux_nc_order;                                    /**< NEW, INDEX FOR  # "0PN", "1PN", "1.5PN", "2PN", "2.5PN", "3PN" */
   int use_f22_nc_pade;                                  /**< NEW, Flag for Padé resummation of f22_nc */
+  int use_f22_nc_odd_prs;                               /**< Flag for the terms of f22_nc odd in prstar (2.5PN, 3PN) */
   int use_hlm_nc;                                       /**< NEW, INDEX FOR  # "no", "impqc" */
   int use_dlm_nc;                                       /**< NEW, INDEX FOR  # "no", "impqc" */
   int use_dlm_nc_pade;                                  /**< NEW, Flag for pade approximation of d22_nc */
